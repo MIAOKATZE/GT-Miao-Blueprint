@@ -3,9 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import static com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.end;
-import static com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.mark;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,8 +16,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.client.hologram.HologramClientLibrary.EditorSource;
-import com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.Stage;
-import com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.Terminal;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramBlueprintFiles;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
@@ -96,8 +91,6 @@ final class HologramLocalBlueprintWorkspace {
         String notice = "";
         String operation = "";
         long sequence, attachmentRequest;
-        HologramLocalSaveTrace saveTrace;
-        HologramLocalHistoryTrace historyTrace;
 
         Task(HologramState source, PresentationOwner owner, HologramLocalBlueprintDocument draft,
             HologramPrivateEditPerformance.Request privateEdit, boolean viewOnly) {
@@ -113,20 +106,6 @@ final class HologramLocalBlueprintWorkspace {
     private final HologramUiModules ui;
     private volatile Task task;
     private HologramLibraryClient.SavedEditorFiles savedEditorFiles;
-    private HistoryWatch historyWatch; // client thread only; moved into the exact Task before IO submission
-
-    private static final class HistoryWatch {
-
-        final HologramLocalHistoryTrace trace;
-        final HologramState source;
-        final HologramLocalBlueprintDocument draft;
-
-        HistoryWatch(HologramLocalHistoryTrace trace, HologramState source, HologramLocalBlueprintDocument draft) {
-            this.trace = trace;
-            this.source = source;
-            this.draft = draft;
-        }
-    }
 
     HologramLocalBlueprintWorkspace(HologramUiModules ui) {
         this.ui = ui;
@@ -652,8 +631,6 @@ final class HologramLocalBlueprintWorkspace {
         if (!catalogAvailable() || ui.session.document() == null || mc.thePlayer == null) return;
         Task current = begin("正在准备本地蓝图预览");
         if (current == null) return;
-        var trace = HologramLocalSaveTrace.begin(options.getBoolean("saveCurrent") && !replaceId.isEmpty());
-        current.saveTrace = trace;
         HologramClientLibrary store = HologramLibraryClient.INSTANCE.privateStore();
         String authorName = mc.thePlayer.getCommandSenderName();
         UUID authorId = mc.thePlayer.getUniqueID();
@@ -668,47 +645,31 @@ final class HologramLocalBlueprintWorkspace {
             saveNewNative(current, store, saveOptions, id, authorName, authorId, yaw, pitch);
             return;
         }
-        tracedWork(current, Stage.DRAFT_IO_QUEUED, Stage.JSON_FREEZE_BEGIN, () -> {
+        work(current, () -> {
             var prepared = current.draft.prepareSaveDraft(saveOptions, authorName, authorId, id, intent);
-            byte[] json = prepared.artifact();
-            mark(trace, Stage.JSON_READY);
+            prepared.artifact(); // Freeze the serialized version before rendering its cover.
             NBTTagCompound renderSnapshot = HologramBlueprintPreview.snapshot(prepared, () -> current(current));
-            mark(trace, Stage.CAPTURE_INPUT_READY);
             main(() -> {
-                mark(trace, Stage.CAPTURE_CLIENT_BEGIN);
-                if (!current(current)) {
-                    end(trace, Terminal.CANCELLED_OWNER);
-                    return;
-                }
+                if (!current(current)) return;
                 if (!clientCurrent(current)) {
-                    end(trace, Terminal.CANCELLED_OWNER);
                     task = null;
                     return;
                 }
                 HologramBlueprintPreview.captureOwned(
                     renderSnapshot,
-                    json,
                     yaw,
                     pitch,
-                    trace,
-                    // captureOwned checks this on RenderTick END, before actual submission/readback.
-                    () -> {
-                        boolean owned = current(current) && clientCurrent(current);
-                        if (!owned) end(trace, Terminal.CANCELLED_OWNER);
-                        return owned;
-                    },
-                    image -> tracedWork(current, Stage.PNG_IO_QUEUED, Stage.PNG_ENCODE_BEGIN, () -> {
+                    // RenderTick END rechecks ownership before submission and readback.
+                    () -> current(current) && clientCurrent(current),
+                    image -> work(current, () -> {
                         ByteArrayOutputStream output = new ByteArrayOutputStream();
                         if (!ImageIO.write(image, "png", output)) throw new IOException("无法编码蓝图预览 PNG");
-                        mark(trace, Stage.PNG_READY);
                         HologramClientLibrary.EditorSave pending = store
-                            .prepareEditorSave(prepared, output.toByteArray(), id, () -> current(current), trace);
+                            .prepareEditorSave(prepared, output.toByteArray(), id, () -> current(current));
                         HologramClientLibrary.LocalSave staged = pending.receipt();
                         try {
                             if (!current(current)) throw new IOException("蓝图已修改，请重新保存");
-                            mark(trace, Stage.PAIR_COMMIT_BEGIN);
                             staged.write.commit();
-                            mark(trace, Stage.PAIR_COMMIT_DONE);
                         } catch (IOException | RuntimeException failure) {
                             try {
                                 staged.write.rollback();
@@ -725,13 +686,8 @@ final class HologramLocalBlueprintWorkspace {
     }
 
     private void saved(Task current, FrozenDraft saved, byte[] json) {
-        mark(current.saveTrace, Stage.ACK_CLIENT_BEGIN);
-        if (task != current) {
-            end(current.saveTrace, Terminal.CANCELLED_OWNER);
-            return;
-        }
+        if (task != current) return;
         if (!clientCurrent(current)) {
-            end(current.saveTrace, Terminal.CANCELLED_OWNER);
             task = null;
             return;
         }
@@ -748,46 +704,6 @@ final class HologramLocalBlueprintWorkspace {
         }
     }
 
-    HologramLocalHistoryTrace watchHistory(String op, HologramState source, HologramLocalBlueprintDocument draft,
-        long nextSequence, long pressNanos) {
-        if (!HologramLocalHistoryTrace.isHistory(op) || historyWatch != null
-            || busy()
-            || draft == null
-            || ui.session.document() != draft
-            || draft.packedAuthoring()
-            || ui.session.state() != source
-            || ui.host.minecraft().currentScreen != ui.host.parent()
-            || nextSequence != ui.session.sequence() + 1
-            || draft.revision() != ui.session.revision()) return null;
-        var trace = new HologramLocalHistoryTrace(op, draft.revision(), nextSequence, pressNanos, System::nanoTime);
-        historyWatch = new HistoryWatch(trace, source, draft);
-        return trace;
-    }
-
-    void stopWatchingHistory(HologramLocalHistoryTrace trace) {
-        if (historyWatch == null || historyWatch.trace != trace) return;
-        historyWatch = null;
-        HologramLocalHistoryTrace.end(trace, HologramLocalHistoryTrace.Terminal.NOT_ADMITTED);
-    }
-
-    private void admitHistoryWatch(Task current, NBTTagCompound request) {
-        var watch = historyWatch;
-        if (watch == null || !HologramLocalHistoryTrace.isHistory(current.operation)) return;
-        historyWatch = null;
-        if (watch.trace.admit(
-            current.operation,
-            request.getLong("planRevision"),
-            current.sequence,
-            watch.source,
-            current.source,
-            watch.draft,
-            current.draft,
-            current.revision == watch.trace.sourceRevision && request.hasKey("planRevision", 4)
-                && screenCurrent(current))) {
-            current.historyTrace = watch.trace;
-        } else HologramLocalHistoryTrace.end(watch.trace, HologramLocalHistoryTrace.Terminal.NOT_ADMITTED);
-    }
-
     boolean edit(String op, NBTTagCompound request) {
         if (!HologramLocalBlueprintDocument.handles(op) || ui.session.document() == null) return false;
         Task current = begin("");
@@ -795,7 +711,6 @@ final class HologramLocalBlueprintWorkspace {
         current.operation = op;
         current.sequence = request.getLong("uiSequence");
         current.attachmentRequest = request.getLong("textRequest");
-        admitHistoryWatch(current, request);
         NBTTagCompound action = (NBTTagCompound) request.copy();
         if (!current.draft.packedAuthoring() || current.draft.supportsPackedCommand(op)) runEdit(current, op, action);
         else afterMaterialization(current, () -> runEdit(current, op, action));
@@ -814,14 +729,9 @@ final class HologramLocalBlueprintWorkspace {
             failed(current, failure);
             return;
         }
-        var history = current.historyTrace;
-        HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.IO_ENQUEUED);
         work(current, () -> {
-            HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.IO_STARTED);
             long previous = current.revision;
-            HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.RESTORE_BEGIN);
             current.draft.apply(op, action, () -> current(current));
-            HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.RESTORE_END);
             finishEdit(current, previous);
         });
     }
@@ -834,25 +744,17 @@ final class HologramLocalBlueprintWorkspace {
         }
         current.message = "正在准备蓝图编辑数据";
         ui.session.notice = current.message;
-        var trace = current.saveTrace;
-        tracedWork(current, Stage.MATERIALIZE_IO_QUEUED, Stage.MATERIALIZE_IO_BEGIN, () -> {
+        work(current, () -> {
             var converted = current.draft.preparePackedMaterialization(current.revision, () -> current(current));
-            mark(trace, Stage.MATERIALIZE_IO_DONE);
             main(() -> {
-                mark(trace, Stage.MATERIALIZE_CLIENT_BEGIN);
-                if (!current(current)) {
-                    end(trace, Terminal.CANCELLED_OWNER);
-                    return;
-                }
+                if (!current(current)) return;
                 if (!materializationOwner(current)) {
-                    end(trace, Terminal.CANCELLED_OWNER);
                     task = null;
                     return;
                 }
                 try {
                     current.draft
                         .acceptPackedMaterialization(converted, current.revision, () -> materializationOwner(current));
-                    mark(trace, Stage.MATERIALIZE_CLIENT_DONE);
                     resume.run();
                 } catch (IOException | RuntimeException failure) {
                     failed(current, failure);
@@ -872,30 +774,23 @@ final class HologramLocalBlueprintWorkspace {
             return;
         }
         boolean changed = current.revision != previous;
-        HistoryDelta history = changed && HologramLocalHistoryTrace.isHistory(current.operation)
-            ? current.draft.historyDelta(previous)
-            : null;
+        boolean historyEdit = "editUndo".equals(current.operation) || "editRedo".equals(current.operation);
+        HistoryDelta history = changed && historyEdit ? current.draft.historyDelta(previous) : null;
         if (history != null) {
             publishCertifiedHistory(current, history);
             return;
         }
         NBTTagCompound annotation = changed ? current.draft.annotationDelta() : null;
-        boolean packedHeaderHistory = current.draft.packedAuthoring()
-            && ("editUndo".equals(current.operation) || "editRedo".equals(current.operation));
+        boolean packedHeaderHistory = current.draft.packedAuthoring() && historyEdit;
         if (changed && annotation == null
             && !packedHeaderHistory
             && !HologramLocalBlueprintDocument.metadataOnlyEdit(current.operation))
             prepareView(current, current.draft, "");
         else {
-            HologramLocalHistoryTrace.end(current.historyTrace, HologramLocalHistoryTrace.Terminal.NOT_FULL_REBUILD);
             NBTTagCompound metadata = commandResult(current, current.draft.snapshotMetadata(), true, "");
             main(() -> {
-                if (task != current) {
-                    end(current.saveTrace, Terminal.CANCELLED_OWNER);
-                    return;
-                }
+                if (task != current) return;
                 if (!screenCurrent(current)) {
-                    end(current.saveTrace, Terminal.CANCELLED_OWNER);
                     task = null;
                     return;
                 }
@@ -910,25 +805,14 @@ final class HologramLocalBlueprintWorkspace {
                 }
                 task = null;
                 ui.session.publishLocalDocument(current.draft, next);
-                var trace = current.saveTrace;
-                if (trace != null) {
-                    if (ui.session.document() == current.draft && ui.session.state() == next) {
-                        mark(trace, Stage.ACK_PUBLISHED);
-                        end(trace, Terminal.PUBLISHED);
-                    } else end(trace, Terminal.CANCELLED_OWNER);
-                }
             });
         }
     }
 
     private void publishCertifiedHistory(Task current, HistoryDelta delta) {
         var metadata = commandResult(current, current.draft.snapshotMetadata(), true, "");
-        var trace = current.historyTrace;
-        long enqueued = trace == null ? 0 : trace.now();
         main(() -> {
-            long started = trace == null ? 0 : trace.now();
             if (!current(current) || !screenCurrent(current)) {
-                HologramLocalHistoryTrace.end(trace, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
                 if (task == current) task = null;
                 return;
             }
@@ -949,7 +833,6 @@ final class HologramLocalBlueprintWorkspace {
                 && !ui.shell.hasModalPanel()
                 && ui.shell.scene() instanceof HologramEditorSceneWidget view
                 && view.editFrameReady();
-            long patchBegin = trace == null ? 0 : trace.now();
             HologramState next = null;
             if (exact) try {
                 next = certifiedHistoryView(base, metadata, delta);
@@ -960,10 +843,7 @@ final class HologramLocalBlueprintWorkspace {
                 work(current, () -> prepareView(current, current.draft, ""));
                 return;
             }
-            if (trace != null)
-                trace.certified(delta.header(), delta.cellCount(), enqueued, started, patchBegin, trace.now());
-            task = null;
-            publishOwnedLocalView(current, current.draft, next);
+            ui.session.publishLocalDocument(current.draft, next);
         });
     }
 
@@ -1166,9 +1046,7 @@ final class HologramLocalBlueprintWorkspace {
             if (editor == null) throw new IOException("蓝图紧凑预览已不可用");
             stageView(current, document, editor, editor.metadata(), notice);
         } else {
-            HologramLocalHistoryTrace.mark(current.historyTrace, HologramLocalHistoryTrace.Stage.SNAPSHOT_BEGIN);
             var rows = document.detachedEditorRows(() -> current(current));
-            HologramLocalHistoryTrace.mark(current.historyTrace, HologramLocalHistoryTrace.Stage.SNAPSHOT_END);
             stageView(
                 current,
                 document,
@@ -1213,16 +1091,9 @@ final class HologramLocalBlueprintWorkspace {
         HologramBlueprintPreview.CompactCells cells, NBTTagCompound source, String notice,
         boolean materializedProjection) {
         NBTTagCompound snapshot = commandResult(current, source, true, "");
-        var history = current.historyTrace;
-        HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.CLIENT_ENQUEUED);
         main(() -> {
-            HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.CLIENT_STARTED);
-            if (task != current) {
-                HologramLocalHistoryTrace.end(history, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
-                return;
-            }
+            if (task != current) return;
             if (!current(current) || !screenCurrent(current)) {
-                HologramLocalHistoryTrace.end(history, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
                 retireStaleView(current);
                 return;
             }
@@ -1240,7 +1111,6 @@ final class HologramLocalBlueprintWorkspace {
                         current.preparation,
                         document != current.draft && privateEditOwnerCurrent(current));
                 current.notice = notice;
-                HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.PREPARATION_READY);
             } catch (RuntimeException failure) {
                 failed(current, failure);
             }
@@ -1260,7 +1130,6 @@ final class HologramLocalBlueprintWorkspace {
         if (current == null) return;
         if (!current.opening && current.preparation == null && current.structure == null) return;
         if (!current(current) || !screenCurrent(current)) {
-            HologramLocalHistoryTrace.end(current.historyTrace, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
             if (current.structure != null) current.structure.close();
             retireStaleView(current);
             return;
@@ -1277,7 +1146,6 @@ final class HologramLocalBlueprintWorkspace {
             advanceView(current, 5_000_000L);
             publishView(current);
         } catch (RuntimeException failure) {
-            HologramLocalHistoryTrace.end(current.historyTrace, HologramLocalHistoryTrace.Terminal.FAILED);
             task = null;
             retireOpeningPrefix(current);
             ui.session.notice = HologramUiText.reason(failure.getMessage());
@@ -1296,10 +1164,9 @@ final class HologramLocalBlueprintWorkspace {
             : current.openingCamera.forInstalled(initial);
         task = null;
         retireOpeningPrefix(current);
-        if (ui.session.document() == current.destination) publishOwnedLocalView(current, current.destination, initial);
+        if (ui.session.document() == current.destination) ui.session.publishLocalDocument(current.destination, initial);
         else {
             savedEditorFiles = current.savedEditorFiles;
-            HologramLocalHistoryTrace.end(current.historyTrace, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
             String fileId = current.destination.fileId();
             if (current.resumeDocument == null && !fileId.isEmpty())
                 HologramLibraryClient.INSTANCE.select(false, fileId);
@@ -1310,19 +1177,6 @@ final class HologramLocalBlueprintWorkspace {
             && root.ui.session.state() == initial
             && root.ui.session.document() == current.destination) root.ui.preview.adoptOpeningCamera(pose);
         if (!current.notice.isEmpty()) ui.session.notice = current.notice;
-    }
-
-    private void publishOwnedLocalView(Task current, HologramLocalBlueprintDocument destination, HologramState next) {
-        var history = current.historyTrace;
-        HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.PUBLISH_BEGIN);
-        ui.session.publishLocalDocument(destination, next);
-        if (history != null && ui.session.state() == next
-            && ui.session.document() == destination
-            && next.data.getLong("planRevision") == history.sourceRevision + 1
-            && next.data.getLong("uiSequence") == history.sequence) {
-            HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.PUBLISH_END);
-            HologramLocalHistoryTrace.end(history, HologramLocalHistoryTrace.Terminal.PUBLISHED);
-        } else HologramLocalHistoryTrace.end(history, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
     }
 
     private void advanceView(Task current, long nanos) {
@@ -1346,23 +1200,11 @@ final class HologramLocalBlueprintWorkspace {
                     nanos = preset.softNanos;
                 } else current.privateEditPreparation = null; // A lost owner cannot resume a tuned cursor.
             }
-            var history = current.historyTrace;
-            int cellsBefore = history == null ? 0 : preparation.cellsPrepared();
-            long start = history == null ? 0 : history.now();
             boolean complete = preparation.step(cap, nanos);
-            if (history != null) history.slice(
-                start,
-                history.now(),
-                preparation.cellsPrepared() - cellsBefore,
-                preparation.lastStepWork,
-                cap,
-                complete);
             if (current.openingPreview == null && (!complete || current.destination == null))
                 offerOpeningPrefix(current, preparation.firstDisplay());
             if (complete) {
-                HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.RESULT_BEGIN);
                 current.preparedView = preparation.result();
-                HologramLocalHistoryTrace.mark(history, HologramLocalHistoryTrace.Stage.RESULT_END);
                 current.preparation = null;
             }
         }
@@ -1471,25 +1313,14 @@ final class HologramLocalBlueprintWorkspace {
 
     private void failed(Task current, Throwable failure) {
         main(() -> {
-            if (task != current) {
-                end(current.saveTrace, Terminal.CANCELLED_OWNER);
-                HologramLocalHistoryTrace.end(current.historyTrace, HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
-                return;
-            }
+            if (task != current) return;
             if (current.resumeDocument != null && current.resumeDocument.revision() != current.resumeRevision) {
                 retireStaleView(current);
                 return;
             }
-            var trace = current.saveTrace;
-            boolean sameRevision = trace == null || current(current);
             task = null;
             retireOpeningPrefix(current);
             boolean sameScreen = screenCurrent(current);
-            end(trace, sameScreen && sameRevision ? Terminal.FAILED : Terminal.CANCELLED_OWNER);
-            if (current.historyTrace != null) HologramLocalHistoryTrace.end(
-                current.historyTrace,
-                sameScreen && current.draft.revision() == current.revision ? HologramLocalHistoryTrace.Terminal.FAILED
-                    : HologramLocalHistoryTrace.Terminal.CANCELLED_OWNER);
             if (!sameScreen) return;
             if (failure instanceof com.miaokatze.gtmb.hologram.HologramCompactRequiredException) {
                 ui.library.requireCompactUpdate();
@@ -1523,19 +1354,6 @@ final class HologramLocalBlueprintWorkspace {
                 metadata.setBoolean("quantumGroupsOperationSuccess", accepted);
         }
         return metadata;
-    }
-
-    private void tracedWork(Task current, Stage queued, Stage started, FileWork operation) {
-        var trace = current.saveTrace;
-        if (trace == null) {
-            work(current, operation);
-            return;
-        }
-        mark(trace, queued);
-        work(current, () -> {
-            mark(trace, started);
-            operation.run();
-        });
     }
 
     private boolean retiredView(Task candidate) {

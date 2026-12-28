@@ -623,7 +623,6 @@ public final class HologramAeCablePreviewRegression {
                             == 255 - expected,
                     name + " native reporter initializes its real opacity cache");
             } catch (RuntimeException | LinkageError nativeFailure) {
-                if (Boolean.getBoolean("gtmb.hologram.extendedCompatibilitySmoke")) nativeFailure.printStackTrace();
                 throw nativeFailure;
             }
             assertEmpty(bus);

@@ -11,7 +11,7 @@ import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 
-/** Native preview and smoke fixtures use precisely the detached blueprint adapter registry. */
+/** Native preview uses precisely the detached blueprint adapter registry. */
 public final class HologramBlockTransformApi {
 
     /** Register only schemas whose actual block class or tile ID your integration understands. */

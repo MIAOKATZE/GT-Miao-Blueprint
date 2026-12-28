@@ -28,13 +28,11 @@ public final class HologramBackgroundTasks {
 
         @Override
         public void background(String label) {
-            backgroundNotifications++;
             chat(label + "在后台进行；右键投影仪查看进度");
         }
 
         @Override
         public void finished(String label, HologramTaskOwner.Result result, String detail) {
-            terminalNotifications++;
             completedToken = boundToken;
             boolean noWork = OWNED_PLACEMENT.equals(operation) && placementProgress.terminal() == Outcome.NO_WORK;
             succeeded = result == HologramTaskOwner.Result.SUCCESS && !noWork;
@@ -51,7 +49,6 @@ public final class HologramBackgroundTasks {
             Minecraft mc = Minecraft.getMinecraft();
             if (succeeded && mc != null && mc.thePlayer != null) {
                 mc.thePlayer.playSound("random.levelup", 0.7f, 1f);
-                levelupSounds++;
             }
         }
     });
@@ -72,7 +69,7 @@ public final class HologramBackgroundTasks {
     private static final HologramProgress.Tracker displayProgress = new HologramProgress.Tracker();
     private static final HologramProgress.Tracker materialProgress = new HologramProgress.Tracker();
     private static final HologramMaterialOrderLifecycle materialOrders = new HologramMaterialOrderLifecycle();
-    private static long boundToken, completedToken, backgroundNotifications, terminalNotifications, levelupSounds;
+    private static long boundToken, completedToken;
     private static final java.util.Map<Long, Long> controlPredecessors = new java.util.LinkedHashMap<>();
     private static final java.util.Set<Long> acceptedControls = new java.util.HashSet<>();
 
@@ -139,18 +136,6 @@ public final class HologramBackgroundTasks {
 
     static boolean succeeded() {
         return !busy() && succeeded;
-    }
-
-    static NBTTagCompound actualTaskWitness() {
-        NBTTagCompound result = new NBTTagCompound();
-        result.setLong("token", OWNER.token());
-        result.setLong("completedToken", completedToken);
-        result.setLong("backgroundNotifications", backgroundNotifications);
-        result.setLong("terminalNotifications", terminalNotifications);
-        result.setLong("levelupSounds", levelupSounds);
-        result.setBoolean("busy", busy());
-        result.setBoolean("detached", detached());
-        return result;
     }
 
     static String percentage() {
@@ -721,7 +706,7 @@ public final class HologramBackgroundTasks {
     }
 
     static void rememberUi(HologramUiModules ui) {
-        if (!busy() || ownedPlacementTask() || ui.diagnostics.captureRenderSmokeAction()) return;
+        if (!busy() || ownedPlacementTask()) return;
         if (context != null && !context.session.equals(ui.session.state().session)) return;
         presentation = HologramBackgroundUiState.capture(ui, OWNER.token());
     }

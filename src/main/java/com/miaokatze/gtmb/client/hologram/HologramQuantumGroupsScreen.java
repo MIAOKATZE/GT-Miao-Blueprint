@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -29,10 +28,8 @@ public final class HologramQuantumGroupsScreen extends HologramMuiCanvasScreen {
     private int originX, originY, offset, hovered = -1, dragX, dragY;
     private boolean dragging, stale;
     private double yaw = Math.PI / 4, pitch = Math.PI / 6, zoom = 1;
-    private long pending = -1, renderGeneration;
+    private long pending = -1;
     private String notice = "";
-    private NBTTagList renderedNodeMarkers = new NBTTagList();
-    private long markerRenderGeneration;
 
     private static final class Control {
 
@@ -202,11 +199,9 @@ public final class HologramQuantumGroupsScreen extends HologramMuiCanvasScreen {
             control.label,
             control.enabled,
             control.id == 1 ? 0x80efaa : 0);
-        renderGeneration++;
     }
 
     private void drawPreview(int mx, int my) {
-        renderedNodeMarkers = new NBTTagList();
         drawRect(VX, VY, VX + VW, VY + VH, 0xff0a1922);
         int[] selected = model.selected.stream()
             .mapToInt(index -> model.nodes.get(index).cell)
@@ -251,19 +246,6 @@ public final class HologramQuantumGroupsScreen extends HologramMuiCanvasScreen {
                 int color = node.group.isEmpty() ? 0xff9292 : COLORS[group % COLORS.length];
                 if (model.selected.contains(i)) drawRect(x - 5, y - 5, x + 6, y + 6, 0xffffffff);
                 drawRect(x - 3, y - 3, x + 4, y + 4, 0xff000000 | color);
-                NBTTagCompound marker = new NBTTagCompound();
-                marker.setInteger("node", i);
-                marker.setInteger("cell", node.cell);
-                marker.setString("group", node.group);
-                marker.setDouble("projectedX", point[0]);
-                marker.setDouble("projectedY", point[1]);
-                marker.setInteger("drawX", x);
-                marker.setInteger("drawY", y);
-                marker.setBoolean("selected", model.selected.contains(i));
-                marker.setBoolean("drawSubmitted", true);
-                marker.setBoolean("centerInViewport", viewport(x, y));
-                marker.setBoolean("clipIntersects", x + 4 > VX && x - 3 < VX + VW && y + 4 > VY && y - 3 < VY + VH);
-                renderedNodeMarkers.appendTag(marker);
                 if (node.cell == hovered) {
                     HologramQuantumGroupsModel.Group entry = model.find(node.group);
                     text(
@@ -277,7 +259,6 @@ public final class HologramQuantumGroupsScreen extends HologramMuiCanvasScreen {
         } finally {
             GL11.glPopAttrib();
         }
-        markerRenderGeneration = renderGeneration + 1;
     }
 
     private void text(String text, int x, int y, int width, int color) {
@@ -462,97 +443,5 @@ public final class HologramQuantumGroupsScreen extends HologramMuiCanvasScreen {
         HologramRenderer.quantum()
             .close();
         Keyboard.enableRepeatEvents(false);
-    }
-
-    private static void requireSmoke() {
-        if (!Boolean.getBoolean("gtmb.hologram.realInteractionSmoke"))
-            throw new IllegalStateException("Real interaction smoke is disabled");
-    }
-
-    /** All point helpers return actual scaled GuiScreen input coordinates, after a real render. */
-    int[] smokeControlPoint(int id) {
-        requireSmoke();
-        for (Control control : controls)
-            if (control.id == id) return point(control.x + control.width / 2, control.y + control.height / 2);
-        throw new IllegalArgumentException("No drawn quantum group control " + id);
-    }
-
-    private int[] point(int x, int y) {
-        return new int[] { originX + Math.round(x * scale), originY + Math.round(y * scale) };
-    }
-
-    int[] smokeNodePoint(int index) {
-        requireSmoke();
-        int cell = model.nodes.get(index).cell;
-        for (int y = VY + 1; y < VY + VH - 1; y++)
-            for (int x = VX + 1; x < VX + VW - 1; x++) if (HologramRenderer.quantum()
-                .pick(x, y) == cell) return point(x, y);
-        throw new IllegalStateException("No actual visible quantum node hit region " + index);
-    }
-
-    void smokeClickControl(int id) {
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramUiActionProbe", "quantumControl", this, id);
-    }
-
-    void smokeClickNode(int index, boolean control) {
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramUiActionProbe", "quantumNode", this, index, control);
-    }
-
-    void smokeKey(int key, boolean control) {
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramUiActionProbe", "quantumKey", this, key, control);
-    }
-
-    int[] smokeNamePoint() {
-        requireSmoke();
-        return point(550, 229);
-    }
-
-    void smokeName(String value) {
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramUiActionProbe", "quantumName", this, value);
-    }
-
-    NBTTagCompound smokeUiState() {
-        requireSmoke();
-        NBTTagCompound result = new NBTTagCompound();
-        result.setString("session", model.session);
-        result.setLong("planRevision", model.revision);
-        result.setLong("renderGeneration", renderGeneration);
-        result.setLong("markerRenderGeneration", markerRenderGeneration);
-        result.setIntArray("nodeMarkerViewport", new int[] { VX, VY, VW, VH });
-        result.setTag("renderedNodeMarkers", renderedNodeMarkers.copy());
-        result.setLong("pendingSequence", pending);
-        result.setBoolean("stale", stale);
-        result.setBoolean(
-            "saveEnabled",
-            editable() && model.complete() && HologramQuantumGroupsModel.validName(nameField.getText()));
-        result.setBoolean("canUndo", model.canUndo());
-        result.setBoolean("canRedo", model.canRedo());
-        result.setInteger("unassigned", model.unassigned());
-        result.setInteger("nodeCount", model.nodes.size());
-        result.setInteger("groupCount", model.groups.size());
-        result.setIntArray(
-            "selection",
-            model.selected.stream()
-                .mapToInt(Integer::intValue)
-                .toArray());
-        result.setString("activeGroup", model.active);
-        result.setString("nameField", nameField.getText());
-        result.setTag("groups", model.export());
-        NBTTagList nodes = new NBTTagList();
-        for (HologramQuantumGroupsModel.Node node : model.nodes) {
-            NBTTagCompound row = new NBTTagCompound();
-            row.setInteger("x", node.x);
-            row.setInteger("y", node.y);
-            row.setInteger("z", node.z);
-            row.setInteger("cell", node.cell);
-            row.setString("group", node.group);
-            nodes.appendTag(row);
-        }
-        result.setTag("nodes", nodes);
-        return result;
     }
 }

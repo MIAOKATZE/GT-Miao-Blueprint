@@ -566,7 +566,7 @@ final class HologramUiSession {
             && configurationEditable()
             && HologramClientMaterialStock.changePreferences(request)) return;
         if (localDocument() && ui.library.localBusy()) return;
-        if (!ui.diagnostics.captureRenderSmokeAction() && !HologramBackgroundTasks.commandAllowed(op)) return;
+        if (!HologramBackgroundTasks.commandAllowed(op)) return;
         sequence = Math.max(sequence, HologramBackgroundTasks.commandSequence(state.session));
         if ("switchEditorWorkspace".equals(op)) sequence = Math.max(sequence, HologramClient.editorWorkspaceSequence());
         sequence = Math
@@ -625,12 +625,12 @@ final class HologramUiSession {
                 && !"refreshMaterialQuote".equals(op)
                 && !"setDecorativeVoucher".equals(op)) ui.review.commandPending();
         }
-        if (ui.diagnostics.captureRenderSmokeAction())
-            ui.diagnostics.capturedRenderSmokeAction((NBTTagCompound) n.copy());
-        else {
-            HologramBackgroundTasks.command(state.session, sequence, op);
-            HologramNetwork.sendAction(n);
-        }
+        ui.commands.send(state.session, sequence, op, n);
+    }
+
+    static void dispatch(String session, long sequence, String op, NBTTagCompound request) {
+        HologramBackgroundTasks.command(session, sequence, op);
+        HologramNetwork.sendAction(request);
     }
 
     /** Selection arrays are materialized only for server operations that consume them. */

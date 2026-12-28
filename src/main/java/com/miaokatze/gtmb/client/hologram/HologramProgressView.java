@@ -13,39 +13,6 @@ import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
 /** One compact style for panels; HUDs use the same factual summary without taking another row of buttons. */
 final class HologramProgressView {
 
-    static final class RenderWitness {
-
-        final HologramProgress progress;
-        final int x, y, width, height;
-        final String label, metric;
-        final long frameSerial, drawSerial;
-
-        RenderWitness(HologramProgress progress, int x, int y, int width, int height, String label, String metric,
-            long frameSerial, long drawSerial) {
-            this.progress = progress;
-            this.x = x;
-            this.y = y;
-            this.width = width;
-            this.height = height;
-            this.label = label;
-            this.metric = metric;
-            this.frameSerial = frameSerial;
-            this.drawSerial = drawSerial;
-        }
-    }
-
-    private static final java.util.List<RenderWitness> rendered = new java.util.ArrayList<>();
-    private static long frameSerial, drawSerial;
-
-    static void beginFrame() {
-        frameSerial++;
-        rendered.clear();
-    }
-
-    static java.util.List<RenderWitness> rendered() {
-        return java.util.Collections.unmodifiableList(new java.util.ArrayList<>(rendered));
-    }
-
     private HologramProgressView() {}
 
     static String phase(String phase) {
@@ -109,17 +76,6 @@ final class HologramProgressView {
         String label = font.trimStringToWidth(phaseLabel(value), Math.max(0, width - metricWidth - 8));
         font.drawString(label, x, y, HologramEditorTheme.textColor(0xb9d5d4, darkSurface));
         font.drawString(metric, x + width - metricWidth, y, HologramEditorTheme.textColor(0xf2dca5, darkSurface));
-        if (rendered.size() < 16) rendered.add(
-            new RenderWitness(
-                value,
-                x,
-                y,
-                width,
-                font.FONT_HEIGHT + (barHeight > 0 ? 3 + barHeight : 0),
-                label,
-                metric,
-                frameSerial,
-                ++drawSerial));
         if (barHeight < 1) return;
         int top = y + font.FONT_HEIGHT + 3;
         var skin = HologramEditorTheme.SKIN;

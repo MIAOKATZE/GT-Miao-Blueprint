@@ -203,7 +203,6 @@ final class HologramBlockAccess implements IBlockAccess {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             tiles.remove(key);
             topologyPrepared.remove(key);
-            if (Boolean.getBoolean("gtmb.hologram.extendedCompatibilitySmoke")) unavailable.printStackTrace();
             Throwable cause = unavailable;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             failures.put(

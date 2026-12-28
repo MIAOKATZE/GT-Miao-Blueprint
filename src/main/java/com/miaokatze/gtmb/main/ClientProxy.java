@@ -15,12 +15,6 @@ public final class ClientProxy extends CommonProxy {
     }
 
     @Override
-    public void testLabClientReady() {
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.testlab.TestLabClientLifecycle", "install");
-    }
-
-    @Override
     public void preInit() {
         super.preInit();
         com.miaokatze.gtmb.client.hologram.HologramEditorNativeTheme.install();
@@ -36,7 +30,6 @@ public final class ClientProxy extends CommonProxy {
         com.miaokatze.gtmb.client.hologram.HologramAssemblyAnimation.install();
         com.miaokatze.gtmb.client.hologram.HologramClientRemoteNativePlacement.install();
         com.miaokatze.gtmb.client.hologram.HologramClientStockNative.install();
-        OptionalTestLab.call("com.miaokatze.gtmb.client.hologram.HologramNativeRasterSmoke", "installObserver");
         if (cpw.mods.fml.common.Loader.isModLoaded("CarpentersBlocks"))
             carpentersRenderer = com.miaokatze.gtmb.client.compat.carpenters.CarpentersClientCompatibility.install();
         if (cpw.mods.fml.common.Loader.isModLoaded("cookingforblockheads"))
@@ -45,11 +38,5 @@ public final class ClientProxy extends CommonProxy {
         com.miaokatze.gtmb.client.compat.extrautilities.ExtraUtilitiesClientCompatibility.initialize();
         com.miaokatze.gtmb.client.compat.floodlights.FloodLightsClientCompatibility.initialize();
         com.miaokatze.gtmb.client.compat.storagedrawers.StorageDrawersClientCompatibility.initialize();
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramV010GuiSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramInteractionClientSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramLibrarySocketClientProbe", "install");
     }
 }

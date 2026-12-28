@@ -19,9 +19,7 @@ import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
-import cpw.mods.fml.common.event.FMLServerAboutToStartEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
-import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 
 /** 猫猫蓝图：独立的结构规划、蓝图编辑与生存施工工具。 */
@@ -45,16 +43,12 @@ public final class GTMiaoBlueprint {
     public void preInit(FMLPreInitializationEvent event) {
         HologramAnimationConfig.configure(event.getModConfigurationDirectory());
         HologramStockActionTrace.configure(event.getModConfigurationDirectory());
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.testlab.TestLab", "preInit", event.getModConfigurationDirectory());
         proxy.preInit();
     }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         proxy.init();
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.testlab.TestLab", "init");
-        proxy.testLabClientReady();
     }
 
     @Mod.EventHandler
@@ -63,29 +57,15 @@ public final class GTMiaoBlueprint {
     }
 
     @Mod.EventHandler
-    public void serverAboutToStart(FMLServerAboutToStartEvent event) {
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.testlab.TestLab", "beforeServerWorldsLoad");
-    }
-
-    @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         event.registerServerCommand(new HologramCommand());
         event.registerServerCommand(new HologramLibraryCommand());
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.testlab.TestLab", "serverStarting", event);
     }
 
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
         HologramAeCraftingOrders.clearAll("服务器正在关闭，AE 缺料订单已停止");
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.testlab.TestLab", "serverStopping");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramLibrarySocketServerProbe", "stop");
         HologramLibraryFacade.stop();
         proxy.serverStopping();
-    }
-
-    @Mod.EventHandler
-    public void serverStopped(FMLServerStoppedEvent event) {
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.testlab.TestLab", "serverStopped");
     }
 }

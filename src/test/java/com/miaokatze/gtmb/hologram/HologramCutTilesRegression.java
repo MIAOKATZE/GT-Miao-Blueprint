@@ -4,7 +4,6 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.Map;
 
@@ -15,12 +14,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
-
-import org.objectweb.asm.AnnotationVisitor;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -36,9 +29,6 @@ public final class HologramCutTilesRegression {
     @SuppressWarnings("unchecked")
     public static void run() {
         try {
-            eventAccess("HologramCutAeDataNativeSmoke");
-            eventAccess("HologramCutNativeSmoke");
-            eventAccess("HologramCutNativeServerProbe");
             Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             WorldServer world = (WorldServer) ((sun.misc.Unsafe) singleton.get(null))
                 .allocateInstance(WorldServer.class);
@@ -88,42 +78,6 @@ public final class HologramCutTilesRegression {
             }
         } catch (Exception failure) {
             throw new AssertionError("cut native tile restoration ordering", failure);
-        }
-    }
-
-    /** Forge generates callers in another package and loader; public methods also need a public owner class. */
-    private static void eventAccess(String simpleName) throws IOException {
-        String name = "com/miaokatze/gtmb/hologram/" + simpleName;
-        try (InputStream input = HologramCutTilesRegression.class.getClassLoader()
-            .getResourceAsStream(name + ".class")) {
-            if (input == null) throw new IOException("missing event class resource " + name);
-            ClassReader reader = new ClassReader(input);
-            int ownerAccess = reader.getAccess();
-            int[] handlers = { 0 };
-            reader.accept(new ClassVisitor(Opcodes.ASM5) {
-
-                @Override
-                public MethodVisitor visitMethod(int access, String method, String descriptor, String signature,
-                    String[] exceptions) {
-                    return new MethodVisitor(Opcodes.ASM5) {
-
-                        @Override
-                        public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
-                            if (!"Lcpw/mods/fml/common/eventhandler/SubscribeEvent;".equals(annotation)) return null;
-                            handlers[0]++;
-                            SimpleAssert.that(
-                                (ownerAccess & Opcodes.ACC_PUBLIC) != 0,
-                                "Forge generated event caller requires public owner " + name);
-                            SimpleAssert.that(
-                                (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT))
-                                    == Opcodes.ACC_PUBLIC,
-                                "Forge event handler is a public concrete instance method " + name + "." + method);
-                            return null;
-                        }
-                    };
-                }
-            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            SimpleAssert.that(handlers[0] > 0, "actual SubscribeEvent method inspected " + name);
         }
     }
 

@@ -42,7 +42,6 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
     private final List<NBTTagCompound> checkpoints = new ArrayList<>();
     private String topic = "", requestedTopic = "", lastAutoTopic = "";
     private final HologramEditorTutorialFailure failureState = new HologramEditorTutorialFailure();
-    private String sourceFingerprint = "";
     private int step, actionIndex;
     private long actionStarted, targetWaitingSince;
     private boolean replay, queuedNext, pressed, actionApplied, actionPending;
@@ -55,7 +54,6 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
     private long playbackVersion;
     private double pointerX, pointerY, fromX, fromY, targetX, targetY, motionX, motionY;
     private int[] actionBounds;
-    private int[] lastFocusBounds;
     private NBTTagCompound dragStart;
     private NBTTagCompound pendingNativeScroll;
     private boolean pendingMaterialRestore;
@@ -213,7 +211,6 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                     (NBTTagCompound) teachingLibrary.get("tutorial-sample-0")
                         .copy())
                 : sandbox.session.state();
-            sourceFingerprint = HologramCutRawPreviewSession.digest(snapshot(curriculumState));
             if (worldCourse()) worldStage.initialize(sandbox.session.state());
             try (HologramMuiCanvasScreen.FieldGraph ignored = ui.host.parent()
                 .fieldGraph(sandbox)) {
@@ -297,7 +294,6 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         pendingMaterialRestore = false;
         pendingModalRestore = null;
         actionBounds = null;
-        lastFocusBounds = null;
         failureState.reset();
         pressed = queuedNext = actionApplied = actionPending = actionDispatched = false;
         actionBefore = null;
@@ -472,7 +468,6 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         commandFailure = "";
         playbackVersion++;
         actionBounds = null;
-        lastFocusBounds = null;
         dragStart = null;
         failureState.reset();
         if (sandbox.session.state().data.getBoolean("tutorialPartialSample")) blockAction("当前大图只取有界局部；不把它当作完整机器。");
@@ -1718,7 +1713,6 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             focus = completedStepFocusBounds();
         if (materialLesson.visible()) focus = materialLesson.bounds(width, height);
         if (focus == null && actionApplied) focus = sandbox.shell.targetBounds("modal");
-        lastFocusBounds = focus == null ? null : focus.clone();
         int[] footer = overlay.footerBounds();
         if (focus != null) {
             // Native widget bounds and the normal viewport remain unchanged by the floating navigation.
@@ -1923,55 +1917,22 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         return worldOffsetZ;
     }
 
-    NBTTagCompound diagnosticState() {
+    private NBTTagCompound diagnosticState() {
         NBTTagCompound result = new NBTTagCompound();
-        result.setBoolean("active", active());
         result.setString("topic", topic);
-        if (pictureSample != null) result.setString(
-            "pictureSample",
-            pictureSample.getFileName()
-                .toString());
         result.setInteger("step", step);
         result.setInteger("stepCount", steps.size());
         result.setInteger("action", actionIndex);
         result.setInteger("actionCount", actions.size());
-        result.setBoolean("queuedNext", queuedNext);
-        result.setBoolean("pressed", pressed);
         result.setBoolean("actionDispatched", actionDispatched);
         result.setBoolean("actionApplied", actionApplied);
         result.setBoolean("actionPending", actionPending);
-        result.setString(
-            "phase",
-            failureState.blocked() ? "blocked"
-                : actionIndex >= actions.size() ? "complete"
-                    : actionPending ? "dispatching"
-                        : actionApplied ? "complete"
-                            : actionDispatched ? "waiting-result" : actionStarted == 0 ? "waiting-target" : "moving");
         result.setLong("commandResults", commandResults);
-        result.setString("commandFailure", commandFailure);
-        result.setDouble("pointerX", pointerX);
-        result.setDouble("pointerY", pointerY);
         result.setLong("isolatedCommands", isolatedCommands);
         result.setLong("realSessionSequence", ui.session.sequence());
-        result.setString("unavailable", failureState.reason());
-        result.setIntArray("focusBounds", lastFocusBounds == null ? new int[0] : lastFocusBounds);
-        int[] completedFocus = completedStepFocusBounds();
-        result.setIntArray("completedStepFocusBounds", completedFocus == null ? new int[0] : completedFocus);
         if (active()) {
             HologramState model = sandbox.session.state();
-            if (attachmentCourse()) result.setTag("attachment", sandbox.textBoxes.editorState());
             NBTTagCompound engine = HologramRenderer.lessonInspection(model);
-            engine.setString("renderer", "HologramRenderer.preview");
-            engine.setString(
-                "sourceId",
-                attachmentCourse() ? "attachment-teaching-stone-surface"
-                    : topic.equals("blueprint") ? "author-selected-details-full" : "ebf-source-selected-details");
-            engine.setString(
-                "sourceClass",
-                attachmentCourse() ? "HologramEditorTutorialSamples.attachmentCanvas"
-                    : "gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace");
-            engine.setString("contentSha256", HologramCutRawPreviewSession.digest(snapshot(model)));
-            engine.setString("sourceSha256", sourceFingerprint);
             engine.setInteger("modelCellCount", model.cells.size());
             engine.setInteger(
                 "modelStructureCount",
@@ -1983,71 +1944,15 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                     .size());
             engine.setLong("renderGeneration", sandbox.canvas.renderGeneration());
             engine.setInteger("dockPage", sandbox.shell.dockPage());
-            engine.setBoolean("dockExpanded", sandbox.shell.dockExpanded());
-            engine.setBoolean("libraryExpanded", sandbox.shell.libraryPageSelected());
             engine.setBoolean("isolatedCommandSink", sandbox.session.isTutorial());
             result.setTag("lessonEngine", engine);
         }
-        if (active() && worldCourse()) {
-            NBTTagCompound geometry = worldStage.geometry.snapshot();
-            result.setInteger(
-                "nativeTeachingCells",
-                geometry.getCompoundTag("scene")
-                    .getTagList("cells", 10)
-                    .tagCount());
-            result.setInteger("selectedTeachingCells", worldStage.geometry.count());
-            result.setInteger(
-                "capturedTeachingCells",
-                geometry.getCompoundTag("capturedSelection")
-                    .getTagList("cells", 10)
-                    .tagCount());
-            result.setBoolean("teachingClipboardPresent", worldStage.geometry.stored());
-            result.setBoolean("teachingClipboardConsumed", worldStage.geometry.consumed());
-            result.setString("teachingRenderer", "HologramCutRawPreviewSession.renderLocal");
-            NBTTagCompound renderer = worldStage.inspection();
-            result.setTag("teachingRenderInspection", renderer);
-            NBTTagCompound engine = result.getCompoundTag("lessonEngine");
-            engine.setString("renderer", "HologramCutRawPreviewSession.renderLocal");
-            engine.setString("sourceSha256", HologramCutRawPreviewSession.digest(geometry.getCompoundTag("source")));
-            engine.setString("sceneSha256", HologramCutRawPreviewSession.digest(geometry.getCompoundTag("scene")));
-            engine.setString("contentSha256", engine.getString("sceneSha256"));
-            engine.setBoolean("worldMutation", false);
-            engine.setBoolean("playerMutation", false);
-            engine.setTag("rawRenderer", renderer.copy());
-            engine.setLong("renderedCellCount", renderer.getLong("staticRendered"));
-            engine.setBoolean("snapshotPresented", renderer.getBoolean("snapshotPresented"));
-            engine.setInteger(
-                "modelCellCount",
-                geometry.getCompoundTag("scene")
-                    .getTagList("cells", 10)
-                    .tagCount());
-            engine.setInteger("selectedCellCount", worldStage.geometry.count());
-            engine.setInteger(
-                "sourceCellCount",
-                geometry.getCompoundTag("source")
-                    .getTagList("cells", 10)
-                    .tagCount());
-            engine.setIntArray("selectionFirst", geometry.getIntArray("first"));
-            engine.setIntArray("selectionSecond", geometry.getIntArray("second"));
-            engine.setBoolean("placementLocked", geometry.getBoolean("locked"));
-            engine.setBoolean("placementPreview", geometry.getBoolean("placing"));
-            if (geometry.hasKey("clipboard", 10)) engine.setString(
-                "clipboardSha256",
-                HologramCutRawPreviewSession.digest(geometry.getCompoundTag("clipboard")));
-        }
-        result.setBoolean("cutStored", cutStored);
-        result.setBoolean("cutConsumed", cutConsumed);
-        result.setInteger("cornerCount", cornerCount);
+        if (active() && worldCourse()) worldStage.describeLesson(result.getCompoundTag("lessonEngine"));
         if (cutListLesson != null) {
-            result.setTag("cutList", cutListLesson.snapshot());
             NBTTagCompound engine = result.getCompoundTag("lessonEngine");
-            engine.setString("renderer", "HologramCutRawPreviewSession.renderLocal");
-            NBTTagCompound renderer = cutListLesson.renderer()
-                .inspection();
-            engine.setTag("rawRenderer", renderer);
-            engine.setLong("renderedCellCount", renderer.getLong("staticRendered"));
-            engine.setBoolean("snapshotPresented", renderer.getLong("frames") > 0);
-            engine.setString("contentSha256", HologramCutRawPreviewSession.digest(cutListLesson.raw()));
+            HologramCutRawPreviewSession renderer = cutListLesson.renderer();
+            engine.setLong("renderedCellCount", renderer.renderedCells());
+            engine.setBoolean("snapshotPresented", renderer.presented());
         }
         return result;
     }

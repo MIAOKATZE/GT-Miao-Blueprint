@@ -87,7 +87,7 @@ public final class HologramLibrarySaveLifecycleRegression {
         byte[] source = "{\"cells\":[{\"block\":\"minecraft:stone\"}]}".getBytes(StandardCharsets.UTF_8);
         HologramBlueprintPreview.Request capture = new HologramBlueprintPreview.Request(
             HologramBlueprintPreview.snapshot(source),
-            HologramBlueprintArtifact.hash(source),
+            true,
             pose.yaw,
             pose.pitch,
             () -> true,
@@ -304,17 +304,16 @@ public final class HologramLibrarySaveLifecycleRegression {
     }
 
     private static void confirmationAdvancesUiAcknowledgement() throws ReflectiveOperationException {
-        HologramUiModules ui = new HologramUiModules(null);
+        HologramUiModules ui = new HologramUiModules(null, new HeadlessCommands());
         HologramState review = state(91, 30, "saveBlueprintAs", true, false);
         review.data.getCompoundTag("aeSaveReview")
             .setBoolean("canConfirm", true);
         set(ui.session, "state", review);
         set(ui.session, "sequence", 30L);
-        set(ui.diagnostics, "captureRenderSmokeAction", true);
         set(ui.ae, "aeReview", new HologramAeReviewModel(review.data.getCompoundTag("aeSaveReview"), true));
         ui.library.presetSaveSequence = 30;
         ui.ae.activateAeReview(181);
-        NBTTagCompound issued = (NBTTagCompound) get(ui.diagnostics, "capturedRenderSmokeAction");
+        NBTTagCompound issued = HeadlessCommands.last(ui);
         SimpleAssert.eq("confirmAeSave", issued.getString("op"), "the actual review control issues confirmation");
         SimpleAssert.eq(31L, issued.getLong("uiSequence"), "confirmation advances the request sequence");
         SimpleAssert.eq(

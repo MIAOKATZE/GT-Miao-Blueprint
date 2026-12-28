@@ -273,7 +273,6 @@ final class HologramWorldMesh implements AutoCloseable {
                 mesh.drawDynamic(pass, partialTicks, visible, tile -> tile.yCoord > sourceLayer);
             }
             surface.composite(scope);
-            surface.finishFrame();
             return count;
         }
     }

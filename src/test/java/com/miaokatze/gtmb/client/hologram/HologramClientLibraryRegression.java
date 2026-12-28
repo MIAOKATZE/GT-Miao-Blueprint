@@ -267,18 +267,18 @@ public final class HologramClientLibraryRegression {
                 () -> doc.prepareSaveDraft(name, "Actor", actor, newId, LocalSaveIntent.SAVE_CURRENT),
                 "unsaved import cannot be treated as a current-file replacement");
             reject(
-                () -> library.prepareEditorSave(doc.freeze(), nextCover, newId, () -> true, null),
+                () -> library.prepareEditorSave(doc.freeze(), nextCover, newId, () -> true),
                 "generic placement/preview freeze cannot produce a disk save proof");
 
             var prepared = doc.prepareSaveDraft(name, "Actor", actor, newId, LocalSaveIntent.SAVE_AS_NEW);
             reject(
-                () -> library.prepareEditorSave(prepared, nextCover, unrelatedId, () -> true, null),
+                () -> library.prepareEditorSave(prepared, nextCover, unrelatedId, () -> true),
                 "typed save cannot be redirected to an unrelated output slot");
             SimpleAssert.eq(0, pairs.writes, "all rejects precede any pair mutation");
             byte[] detached = prepared.artifact();
             byte[] externalCopy = prepared.artifact();
             externalCopy[externalCopy.length - 2] ^= 1;
-            var written = library.prepareEditorSave(prepared, nextCover, newId, () -> true, null);
+            var written = library.prepareEditorSave(prepared, nextCover, newId, () -> true);
             written.receipt().write.commit();
             doc.saved(doc.revision(), prepared, written.exactJson());
             SimpleAssert.eq(newId, doc.fileId(), "matching owner ACK assigns exact new ID");
@@ -293,12 +293,12 @@ public final class HologramClientLibraryRegression {
                 "typed draft binds its own original encoded bytes and both cover directions");
             assertNameOnlyAuthor(full.json);
             reject(
-                () -> library.prepareEditorSave(prepared, nextCover, newId, () -> true, null),
+                () -> library.prepareEditorSave(prepared, nextCover, newId, () -> true),
                 "prepared Save As New cannot replace an indexed slot on reuse");
 
             name.setString("name", "Historical work current");
             var current = doc.prepareSaveDraft(name, "Actor", actor, newId, LocalSaveIntent.SAVE_CURRENT);
-            written = library.prepareEditorSave(current, firstCover, newId, () -> true, null);
+            written = library.prepareEditorSave(current, firstCover, newId, () -> true);
             written.receipt().write.commit();
             doc.saved(doc.revision(), current, written.exactJson());
             assertNameOnlyAuthor(library.read(newId));
@@ -329,7 +329,7 @@ public final class HologramClientLibraryRegression {
             try {
                 restarted.list(); // The same ID may still be visible through display fallback.
                 reject(
-                    () -> restarted.prepareEditorSave(pendingCurrent, nextCover, newId, () -> true, null),
+                    () -> restarted.prepareEditorSave(pendingCurrent, nextCover, newId, () -> true),
                     "a displayed row that lost its durable mapping cannot be written back");
                 SimpleAssert.that(
                     Arrays.equals(priorJson, Files.readAllBytes(priorPath)),
@@ -337,7 +337,7 @@ public final class HologramClientLibraryRegression {
             } finally {
                 Files.move(parkedIndex, index);
             }
-            written = restarted.prepareEditorSave(current, nextCover, newId, () -> true, null);
+            written = restarted.prepareEditorSave(current, nextCover, newId, () -> true);
             written.receipt().write.commit();
             assertNameOnlyAuthor(restarted.read(newId));
             var unchanged = HologramBlueprintArtifact.readPair(source);

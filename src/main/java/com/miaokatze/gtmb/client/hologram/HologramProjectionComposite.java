@@ -4,8 +4,6 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraftforge.client.MinecraftForgeClient;
 
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteComposite;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope;
@@ -25,10 +23,7 @@ class HologramProjectionComposite extends MiaoVisonLiteComposite {
     }
 
     private static HologramProjectionComposite createLayer(float opacity, float... tint) {
-        Object optional = com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramCutGhostProbe", "create", opacity, tint);
-        return optional == null ? new HologramProjectionComposite(opacity, tint)
-            : (HologramProjectionComposite) optional;
+        return new HologramProjectionComposite(opacity, tint);
     }
 
     HologramProjectionComposite(float opacity, float[] tint) {
@@ -44,20 +39,4 @@ class HologramProjectionComposite extends MiaoVisonLiteComposite {
     void composite(MiaoVisonLiteRenderScope scope) {
         composite(scope, opacity, tint[0], tint[1], tint[2]);
     }
-
-    void finishFrame() {}
-
-    void inspect(NBTTagCompound out) {
-        out.setString("ghostMethod", "native-offscreen-depth-copy-tinted-alpha-composite");
-        out.setInteger("ghostStencilBits", MinecraftForgeClient.getStencilBits());
-        out.setInteger("ghostInheritedGlError", priorGlError);
-        out.setInteger("ghostDepthCopyGlError", copyGlError);
-        out.setLong("ghostInheritedGlErrors", inheritedGlErrors);
-        out.setLong("ghostDepthCopyGlErrors", depthCopyGlErrors);
-        out.setFloat("ghostOpacity", opacity);
-        out.setLong("ghostComposites", composites);
-        out.setLong("ghostDepthCopies", depthCopies);
-        out.setString("ghostFailure", failure());
-    }
-
 }

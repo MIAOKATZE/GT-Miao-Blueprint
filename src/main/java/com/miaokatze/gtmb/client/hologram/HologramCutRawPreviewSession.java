@@ -3,12 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.io.DataOutputStream;
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.FloatBuffer;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -29,10 +25,7 @@ import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
-import net.minecraft.nbt.CompressedStreamTools;
-import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraftforge.client.ForgeHooksClient;
@@ -40,7 +33,6 @@ import net.minecraftforge.client.MinecraftForgeClient;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 
 import com.miaokatze.gtmb.api.CutTransforms.Transform;
@@ -60,8 +52,6 @@ import cpw.mods.fml.relauncher.ReflectionHelper;
 final class HologramCutRawPreviewSession {
 
     private static final int REGION_SIZE = 8, CACHED_REGIONS = 64, COMPILE_PER_FRAME = 192;
-    private static final boolean CHECK_RENDER_STATE = Boolean.getBoolean("gtmb.hologram.cutNativeClient")
-        || Boolean.getBoolean("gtmb.hologram.cutRenderStateWitness");
     private final MiaoVisonLiteSession<String, Region> lite = new MiaoVisonLiteSession<>();
     private final Map<String, Region> REGIONS = lite.regions();
     private final Map<String, Region> RESIDENT = new LinkedHashMap<>(16, .75f, true);
@@ -70,21 +60,14 @@ final class HologramCutRawPreviewSession {
     private HologramCutModel model;
     private ModelPose modelPose;
     private HologramCutRawPreviewWorld world;
-    private String digest = "";
-    private long generation, frames, staticAttempts, staticRendered, tesrAttempts, tesrRendered;
-    private long textureChecks, textureMismatches;
-    private int observedActiveTexture, observedClientTexture, observedTexture, expectedTexture, observedMatrixMode;
-    private int nonAir, tilePayloads, pending;
+    private long frames, staticRendered;
+    private int pending;
     private HologramProjectionComposite ghost = HologramProjectionComposite.cut();
     private String ghostFailure = "";
-    private long outlineCells, stateChecks, stateMismatches;
     private static final Field DRAWING = ReflectionHelper.findField(Tessellator.class, "isDrawing", "field_78415_z");
     private static final Field VERTICES = ReflectionHelper.findField(Tessellator.class, "vertexCount", "field_78406_i");
     private static final Field WORLD_PASS = ReflectionHelper.findField(ForgeHooksClient.class, "worldRenderPass");
     private static final Field HANDLERS = ReflectionHelper.findField(RenderingRegistry.class, "blockRenderers");
-    private static final Field NBT_MAP = ReflectionHelper.findField(NBTTagCompound.class, "tagMap", "field_74784_a");
-    private static final Field NBT_ROWS = ReflectionHelper.findField(NBTTagList.class, "tagList", "field_74747_a");
-    private static final Field NBT_LIST_TYPE = ReflectionHelper.findField(NBTTagList.class, "tagType", "field_74746_b");
 
     HologramCutRawPreviewSession() {}
 
@@ -97,8 +80,6 @@ final class HologramCutRawPreviewSession {
         if (source != null && source.equals(entry)) return;
         release();
         source = (NBTTagCompound) entry.copy();
-        digest = digest(source);
-        generation++;
         world = new HologramCutRawPreviewWorld(source, (cell, error) -> fail(cell, "tile", error));
         indexWorld();
     }
@@ -108,7 +89,6 @@ final class HologramCutRawPreviewSession {
         release();
         if (next == null) return;
         model = next;
-        generation++;
         world = new HologramCutRawPreviewWorld(next, (cell, error) -> fail(cell, "tile", error));
         indexWorld();
     }
@@ -116,9 +96,7 @@ final class HologramCutRawPreviewSession {
     private void indexWorld() {
         var index = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Region>();
         for (HologramCutRawPreviewWorld.Cell cell : world.cells.values()) {
-            if (cell.raw != null && cell.raw.hasKey("tile", 10)) tilePayloads++;
             if (cell.block == Blocks.air) continue;
-            nonAir++;
             int x = cell.x / REGION_SIZE, y = cell.y / REGION_SIZE, z = cell.z / REGION_SIZE;
             long packed = HologramCutRawPreviewWorld.key(x, y, z);
             Region region = index.get(packed);
@@ -216,8 +194,6 @@ final class HologramCutRawPreviewSession {
     private boolean renderRegions(List<Region> visible, Set<String> pinned, double dx, double dy, double dz,
         ModelPose transformed, float partialTicks, HologramAssemblyField.Occupied hidden) {
         Minecraft mc = Minecraft.getMinecraft();
-        MiaoVisonLiteRenderScope.StateWitness witness = CHECK_RENDER_STATE ? new MiaoVisonLiteRenderScope.StateWitness()
-            : null;
         MiaoVisonLiteRenderScope frame = MiaoVisonLiteRenderScope.enter();
         int budget = COMPILE_PER_FRAME;
         pending = 0;
@@ -226,7 +202,6 @@ final class HologramCutRawPreviewSession {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glTranslated(dx, dy, dz);
             if (transformed != null) GL11.glMultMatrix(transformed.matrix);
-            if (witness != null) frame.prepareReadback();
             if (!ghost.begin()) {
                 outlines(visible, frame, hidden);
                 return false;
@@ -276,7 +251,6 @@ final class HologramCutRawPreviewSession {
                 GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
             }
             outlines(visible, frame, hidden);
-            ghost.finishFrame();
             return true;
         } catch (Throwable failure) {
             requireRecoverable(failure);
@@ -288,10 +262,6 @@ final class HologramCutRawPreviewSession {
             return false;
         } finally {
             frame.close();
-            if (witness != null) {
-                stateChecks++;
-                if (!witness.matches()) stateMismatches++;
-            }
         }
     }
 
@@ -316,7 +286,7 @@ final class HologramCutRawPreviewSession {
         GL11.glBegin(GL11.GL_LINES);
         for (Region region : visible) for (HologramCutRawPreviewWorld.Cell cell : region.cells) {
             if (hidden != null && hidden.at(cell.x, cell.y, cell.z)) continue;
-            if (emitProblemOutline(cell, GL11::glVertex3d) != 0) outlineCells++;
+            emitProblemOutline(cell, GL11::glVertex3d);
         }
         GL11.glEnd();
     }
@@ -384,7 +354,6 @@ final class HologramCutRawPreviewSession {
                 tess.setTranslation(0, 0, 0);
                 tess.setBrightness(0xf000f0);
                 tess.setColorOpaque_F(1, 1, 1);
-                staticAttempts++;
                 if (enderStorageProxy) HologramEnderStoragePreviewAdapter.renderProxy(
                     renderer,
                     block,
@@ -487,9 +456,7 @@ final class HologramCutRawPreviewSession {
                 int brightness = world.getLightBrightnessForSkyBlocks(cell.x, cell.y, cell.z, 0);
                 OpenGlHelper
                     .setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, brightness & 0xffff, brightness >>> 16);
-                tesrAttempts++;
                 renderer.renderTileEntityAt(cell.tile, cell.x, cell.y, cell.z, partialTicks);
-                tesrRendered++;
             }
         } catch (Throwable failure) {
             requireRecoverable(failure);
@@ -522,19 +489,6 @@ final class HologramCutRawPreviewSession {
         mc.getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
         GL11.glColor4f(1, 1, 1, 1);
-        if (Boolean.getBoolean("gtmb.hologram.cutNativeClient")) {
-            textureChecks++;
-            observedActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-            observedClientTexture = GL11.glGetInteger(GL13.GL_CLIENT_ACTIVE_TEXTURE);
-            observedTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-            expectedTexture = mc.getTextureMapBlocks()
-                .getGlTextureId();
-            observedMatrixMode = GL11.glGetInteger(GL11.GL_MATRIX_MODE);
-            if (observedActiveTexture != OpenGlHelper.defaultTexUnit
-                || observedClientTexture != OpenGlHelper.defaultTexUnit
-                || observedTexture != expectedTexture
-                || observedMatrixMode != GL11.GL_MODELVIEW) textureMismatches++;
-        }
     }
 
     @FunctionalInterface
@@ -605,160 +559,18 @@ final class HologramCutRawPreviewSession {
         return Collections.unmodifiableList(result);
     }
 
-    /** Detached evidence for the native probe; never returns a tile, live world, or mutable source buffer. */
-    public NBTTagCompound inspection() {
-        NBTTagCompound out = new NBTTagCompound();
-        out.setString("rawEntrySha256", digest);
-        out.setLong("generation", generation);
-        out.setLong("frames", frames);
-        out.setInteger("cells", world == null ? 0 : world.cells.size());
-        out.setInteger("nonAirCells", nonAir);
-        out.setInteger("tilePayloads", tilePayloads);
-        int loaded = 0, parts = 0, lists = 0;
-        if (world != null) for (HologramCutRawPreviewWorld.Cell cell : world.cells.values()) if (cell.tile != null) {
-            loaded++;
-            if (cell.raw != null && "savedMultipart".equals(
-                cell.raw.getCompoundTag("tile")
-                    .getString("id")))
-                try {
-                    parts += ((List<?>) cell.tile.getClass()
-                        .getMethod("jPartList")
-                        .invoke(cell.tile)).size();
-                } catch (ReflectiveOperationException invalid) {
-                    fail(cell, "multipart inspection", invalid);
-                }
-        }
-        for (Region region : RESIDENT.values())
-            for (Model model : region.models.values()) if (model.draw != null) lists++;
-        out.setInteger("loadedTiles", loaded);
-        out.setInteger("multipartParts", parts);
-        out.setInteger("displayLists", lists);
-        out.setLong("staticAttempts", staticAttempts);
-        out.setLong("staticRendered", staticRendered);
-        out.setLong("tesrAttempts", tesrAttempts);
-        out.setLong("tesrRendered", tesrRendered);
-        out.setLong("textureChecks", textureChecks);
-        out.setLong("textureMismatches", textureMismatches);
-        out.setInteger("activeTextureUnit", observedActiveTexture);
-        out.setInteger("clientTextureUnit", observedClientTexture);
-        out.setInteger("boundBlockAtlas", observedTexture);
-        out.setInteger("expectedBlockAtlas", expectedTexture);
-        out.setInteger("matrixMode", observedMatrixMode);
-        ghost.inspect(out);
-        out.setString("ghostRenderFailure", ghostFailure);
-        out.setLong("ghostOutlineCells", outlineCells);
-        out.setLong("ghostStateChecks", stateChecks);
-        out.setLong("ghostStateMismatches", stateMismatches);
-        out.setInteger("pendingVisibleCells", pending);
-        out.setInteger("failureCount", FAILURES.size());
-        NBTTagList failures = new NBTTagList();
-        for (Map.Entry<String, String> entry : FAILURES.entrySet()) {
-            NBTTagCompound row = new NBTTagCompound();
-            row.setString("key", entry.getKey());
-            row.setString("reason", entry.getValue());
-            failures.appendTag(row);
-        }
-        out.setTag("failures", failures);
-        return out;
+    long renderedCells() {
+        return staticRendered;
     }
 
-    public NBTTagCompound snapshot() {
-        return source == null ? new NBTTagCompound() : (NBTTagCompound) source.copy();
-    }
-
-    /** Exact reader evidence is captured only with cutNativeClient enabled; returned compounds are always copies. */
-    public NBTTagCompound inspectionCell(int x, int y, int z) {
-        NBTTagCompound out = new NBTTagCompound();
-        HologramCutRawPreviewWorld.Cell cell = world == null ? null : world.cell(x, y, z);
-        if (cell == null) {
-            out.setBoolean("present", false);
-            return out;
-        }
-        out.setBoolean("present", true);
-        if (cell.raw != null) {
-            out.setTag("sourceCell", cell.raw.copy());
-            out.setString("sourceCellSha256", digest(cell.raw));
-        }
-        out.setBoolean("factoryInputCaptured", cell.factoryPayload != null);
-        if (cell.factoryPayload != null) {
-            out.setTag("factoryPayload", cell.factoryPayload.copy());
-            out.setString("factoryPayloadSha256", digest(cell.factoryPayload));
-        }
-        if (cell.partReaderInputs != null) out.setTag("partReaderInputs", cell.partReaderInputs.copy());
-        out.setString("factoryPayloadKind", cell.factoryPayloadKind);
-        out.setString("nativeClass", cell.nativeClass);
-        out.setBoolean("nativeReaderAttempted", cell.nativeReaderCalls > 0);
-        out.setInteger("nativeReaderCalls", cell.nativeReaderCalls);
-        out.setBoolean("nativeReaderCompleted", cell.nativeReaderCompleted);
-        out.setBoolean("worldBoundToPreview", cell.tile != null && cell.tile.getWorldObj() == world);
-        out.setInteger("previewWorldIdentity", System.identityHashCode(world));
-        if (cell.tile != null) {
-            net.minecraft.world.World bound = cell.tile.getWorldObj();
-            out.setString(
-                "boundWorldClass",
-                bound == null ? ""
-                    : bound.getClass()
-                        .getName());
-            out.setInteger("boundWorldIdentity", bound == null ? 0 : System.identityHashCode(bound));
-            out.setInteger("tileX", cell.tile.xCoord);
-            out.setInteger("tileY", cell.tile.yCoord);
-            out.setInteger("tileZ", cell.tile.zCoord);
-        }
-        return out;
-    }
-
-    /** Native typed NBT bytes, sorting every compound's keys; list order and all native value types remain exact. */
-    static String digest(NBTTagCompound entry) {
-        try {
-            MessageDigest algorithm = MessageDigest.getInstance("SHA-256");
-            java.io.OutputStream sink = new java.io.OutputStream() {
-
-                @Override
-                public void write(int value) {}
-
-                @Override
-                public void write(byte[] values, int offset, int length) {}
-            };
-            DataOutputStream encoded = new DataOutputStream(
-                new java.io.BufferedOutputStream(new java.security.DigestOutputStream(sink, algorithm)));
-            CompressedStreamTools.write((NBTTagCompound) canonical(entry), encoded);
-            encoded.flush();
-            byte[] hash = algorithm.digest();
-            StringBuilder text = new StringBuilder();
-            for (byte value : hash) text.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-            return text.toString();
-        } catch (IOException | NoSuchAlgorithmException | ReflectiveOperationException failure) {
-            throw new IllegalStateException("Cannot fingerprint raw cut preview", failure);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static NBTBase canonical(NBTBase tag) throws IllegalAccessException {
-        // Only container wrappers are rebuilt. Native scalar/array values are read, never mutated or decoded again.
-        if (tag instanceof NBTTagCompound) {
-            NBTTagCompound sorted = new NBTTagCompound();
-            Map<String, NBTBase> values = new java.util.TreeMap<>();
-            for (Map.Entry<String, NBTBase> entry : ((Map<String, NBTBase>) NBT_MAP.get(tag)).entrySet())
-                values.put(entry.getKey(), canonical(entry.getValue()));
-            NBT_MAP.set(sorted, values);
-            return sorted;
-        }
-        if (tag instanceof NBTTagList) {
-            NBTTagList sorted = new NBTTagList();
-            List<NBTBase> values = new ArrayList<>();
-            for (NBTBase value : (List<NBTBase>) NBT_ROWS.get(tag)) values.add(canonical(value));
-            NBT_ROWS.set(sorted, values);
-            NBT_LIST_TYPE.setByte(sorted, NBT_LIST_TYPE.getByte(tag));
-            return sorted;
-        }
-        return tag;
+    boolean presented() {
+        return frames > 0;
     }
 
     public void release() {
         ghost.close();
         ghost = HologramProjectionComposite.cut();
         ghostFailure = "";
-        outlineCells = stateChecks = stateMismatches = 0;
         for (Region region : REGIONS.values()) region.clear();
         RESIDENT.clear();
         lite.close();
@@ -768,11 +580,8 @@ final class HologramCutRawPreviewSession {
         source = null;
         model = null;
         modelPose = null;
-        digest = "";
-        nonAir = tilePayloads = pending = 0;
-        frames = staticAttempts = staticRendered = tesrAttempts = tesrRendered = 0;
-        textureChecks = textureMismatches = 0;
-        observedActiveTexture = observedClientTexture = observedTexture = expectedTexture = observedMatrixMode = 0;
+        pending = 0;
+        frames = staticRendered = 0;
     }
 
     private static final class ModelPose {

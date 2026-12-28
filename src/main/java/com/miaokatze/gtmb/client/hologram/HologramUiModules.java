@@ -5,7 +5,15 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import net.minecraft.nbt.NBTTagCompound;
+
 final class HologramUiModules {
+
+    @FunctionalInterface
+    interface Commands {
+
+        void send(String session, long sequence, String op, NBTTagCompound request);
+    }
 
     private static final AtomicLong NEXT_PANEL_GRAPH = new AtomicLong();
     private final String panelGraphSuffix = "__tutorial_graph_" + NEXT_PANEL_GRAPH.incrementAndGet();
@@ -18,7 +26,7 @@ final class HologramUiModules {
     final HologramUiCanvas canvas;
     final HologramUiConfiguration config;
     final HologramHatchPlacement hatchPlacement;
-    final HologramUiDiagnostics diagnostics;
+    final Commands commands;
     final HologramUiDeidentification identity;
     final HologramUiLibrary library;
     final HologramUiMemory memory;
@@ -49,6 +57,11 @@ final class HologramUiModules {
     }
 
     HologramUiModules(HologramUiHost host) {
+        this(host, HologramUiSession::dispatch);
+    }
+
+    HologramUiModules(HologramUiHost host, Commands commands) {
+        this.commands = commands;
         this.host = host;
         ae = new HologramUiAeReview(this);
         annotations = new HologramUiAnnotations(this);
@@ -56,7 +69,6 @@ final class HologramUiModules {
         canvas = new HologramUiCanvas(this);
         config = new HologramUiConfiguration(this);
         hatchPlacement = new HologramHatchPlacement(this);
-        diagnostics = HologramUiDiagnostics.create(this);
         identity = new HologramUiDeidentification(this);
         library = new HologramUiLibrary(this);
         memory = new HologramUiMemory(this);

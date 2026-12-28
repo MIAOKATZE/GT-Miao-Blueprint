@@ -51,22 +51,6 @@ public final class HologramCutRawPreview {
         return WORLD.diagnostics();
     }
 
-    public static NBTTagCompound inspection() {
-        return WORLD.inspection();
-    }
-
-    public static NBTTagCompound snapshot() {
-        return WORLD.snapshot();
-    }
-
-    public static NBTTagCompound inspectionCell(int x, int y, int z) {
-        return WORLD.inspectionCell(x, y, z);
-    }
-
-    public static String digest(NBTTagCompound entry) {
-        return HologramCutRawPreviewSession.digest(entry);
-    }
-
     public static void release() {
         WORLD.release();
     }

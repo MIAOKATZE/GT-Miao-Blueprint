@@ -79,7 +79,7 @@ public final class HologramInventorySelectionRegression {
             field(HologramMuiCanvasScreen.class, "fieldGraphs").set(screen, new IdentityHashMap<>());
             HologramUiDeferredAction deferred = new HologramUiDeferredAction();
             field(HologramMuiScreen.class, "deferredAction").set(screen, deferred);
-            HologramUiModules ui = new HologramUiModules(screen);
+            HologramUiModules ui = new HologramUiModules(screen, new HeadlessCommands());
             screen.ui = ui;
             NBTTagCompound data = new NBTTagCompound();
             data.setString("session", "inventory-batch");
@@ -94,7 +94,6 @@ public final class HologramInventorySelectionRegression {
             }
             data.setTag("cells", cells);
             field(HologramUiSession.class, "state").set(ui.session, new HologramState(data));
-            field(ui.diagnostics.getClass(), "captureRenderSmokeAction").set(ui.diagnostics, true);
             ui.preview.selection()
                 .load(new int[] { 0, 1 }, 0, 3);
             ui.preview.selected = 0;
@@ -126,8 +125,7 @@ public final class HologramInventorySelectionRegression {
             click(targets, "control.65");
             deferred.run(true);
             assertSelection(ui, "customPin", new int[] { 0, 1 });
-            NBTTagCompound chosen = (NBTTagCompound) field(ui.diagnostics.getClass(), "capturedRenderSmokeAction")
-                .get(ui.diagnostics);
+            NBTTagCompound chosen = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 ItemStack.loadItemStackFromNBT(chosen.getCompoundTag("expectedSample"))
                     .getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.dirt),
@@ -203,8 +201,7 @@ public final class HologramInventorySelectionRegression {
     }
 
     private static void assertRefresh(HologramUiModules ui, String message) throws ReflectiveOperationException {
-        NBTTagCompound request = (NBTTagCompound) field(ui.diagnostics.getClass(), "capturedRenderSmokeAction")
-            .get(ui.diagnostics);
+        NBTTagCompound request = HeadlessCommands.last(ui);
         SimpleAssert.that(
             "refreshMaterialChoices".equals(request.getString("op")) && ui.session.pendingSequence() < 0
                 && !ui.session.awaitingScan,
@@ -213,8 +210,7 @@ public final class HologramInventorySelectionRegression {
 
     private static void assertSelection(HologramUiModules ui, String op, int[] selection)
         throws ReflectiveOperationException {
-        NBTTagCompound request = (NBTTagCompound) field(ui.diagnostics.getClass(), "capturedRenderSmokeAction")
-            .get(ui.diagnostics);
+        NBTTagCompound request = HeadlessCommands.last(ui);
         SimpleAssert.that(
             op.equals(request.getString("op"))
                 && (!request.hasKey("indices") || Arrays.equals(selection, request.getIntArray("indices")))

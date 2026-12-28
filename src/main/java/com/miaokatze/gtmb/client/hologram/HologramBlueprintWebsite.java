@@ -58,13 +58,6 @@ final class HologramBlueprintWebsite {
         minecraft.displayGuiScreen(new WebsiteConfirmation(callback, clipboard));
     }
 
-    /** Exercise the real vanilla No-button callback in client smoke checks without opening a browser. */
-    static boolean cancelConfirmationForSmoke() {
-        return Boolean.TRUE.equals(
-            com.miaokatze.gtmb.main.OptionalTestLab
-                .call("com.miaokatze.gtmb.client.hologram.HologramUiActionProbe", "cancelWebsite"));
-    }
-
     private static final class WebsiteConfirmation extends GuiConfirmOpenLink {
 
         private final GuiYesNoCallback callback;
@@ -194,9 +187,6 @@ final class HologramBlueprintWebsite {
             else super.keyTyped(character, key);
         }
 
-        void cancel() {
-            super.actionPerformed(new GuiButton(1, 0, 0, ""));
-        }
     }
 
     private static void browse(String url) {

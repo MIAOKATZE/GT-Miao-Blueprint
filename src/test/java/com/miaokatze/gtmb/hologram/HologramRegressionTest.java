@@ -19,7 +19,7 @@ import com.miaokatze.gtmb.testutil.TestRunner;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
-/** 真 NBT/StructureLib/网络边界回归。真实世界施工另由 HologramSmokeTest 检查。 */
+/** 真 NBT/StructureLib/网络边界回归。真实世界施工由外部套件另行验证。 */
 public final class HologramRegressionTest {
 
     public static void main(String[] args) throws Exception {
@@ -196,11 +196,19 @@ public final class HologramRegressionTest {
             "client_job_deltas_are_ordered_bounded_and_display_only",
             com.miaokatze.gtmb.client.hologram.HologramJobVisualRegression::run);
         cases.put(
-            "configured_testlab_is_inert_by_default_and_owns_bounded_facilities",
-            com.miaokatze.gtmb.testlab.TestLabRegression::run);
+            "giant_apply_progress_matches_requested_edit",
+            com.miaokatze.gtmb.client.hologram.HologramGiantApplyWitnessRegression::run);
         cases.put(
-            "testlab_blueprint_bridge_requires_owned_loaded_survival_fixtures",
-            HologramTestLabBlueprintRegression::run);
+            "local_save_trace_preserves_completed_stages",
+            com.miaokatze.gtmb.client.hologram.HologramLocalSaveTraceRegression::run);
+        cases.put("giant_history_and_indexed_pair_ownership", () -> {
+            try {
+                com.miaokatze.gtmb.client.hologram.HologramGiantCrossHistoryRegression.run();
+                com.miaokatze.gtmb.client.hologram.HologramGiantIndexedPairRegression.run();
+            } catch (Exception error) {
+                throw new AssertionError(error);
+            }
+        });
         cases.put(
             "dynamic_structure_definitions_are_frozen_per_capture_and_resumed_across_pieces",
             HologramDynamicDefinitionRegression::run);

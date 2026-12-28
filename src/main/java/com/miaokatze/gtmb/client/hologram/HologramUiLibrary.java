@@ -90,15 +90,6 @@ final class HologramUiLibrary {
         localWorkspace.tick();
     }
 
-    HologramLocalHistoryTrace watchLocalHistory(String operation, HologramState source,
-        com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument draft, long nextSequence, long pressNanos) {
-        return localWorkspace.watchHistory(operation, source, draft, nextSequence, pressNanos);
-    }
-
-    void stopWatchingLocalHistory(HologramLocalHistoryTrace trace) {
-        localWorkspace.stopWatchingHistory(trace);
-    }
-
     boolean editLocalDocument(String operation, NBTTagCompound request) {
         return localWorkspace.edit(operation, request);
     }

@@ -60,7 +60,7 @@ final class HologramUiRouter {
         if (ui.workspaces.hasProjectionContent()) ui.review.dismissConfirmation();
         ui.canvas.layout()
             .release();
-        if (HologramBackgroundTasks.busy() && !ui.diagnostics.captureRenderSmokeAction()) {
+        if (HologramBackgroundTasks.busy()) {
             ui.memory.rememberUi();
             HologramBackgroundTasks.rememberUi(ui);
             HologramBackgroundTasks.detach();
@@ -92,7 +92,7 @@ final class HologramUiRouter {
         }
         if (ui.session.controllerOpening() && root != null && root.closeControllerOpening()) return;
         if (ui.workspaces.hasProjectionContent()) ui.review.dismissConfirmation();
-        if (HologramBackgroundTasks.busy() && !ui.diagnostics.captureRenderSmokeAction()) {
+        if (HologramBackgroundTasks.busy()) {
             ui.memory.rememberUi();
             HologramBackgroundTasks.rememberUi(ui);
             HologramBackgroundTasks.detach();
@@ -100,12 +100,11 @@ final class HologramUiRouter {
                 .displayGuiScreen(null);
             return;
         }
-        if (!ui.diagnostics.captureRenderSmokeAction()) HologramLibraryClient.INSTANCE.cancelQuickPlacement();
-        if (!ui.diagnostics.captureRenderSmokeAction()) HologramLibraryClient.INSTANCE.cancel();
+        HologramLibraryClient.INSTANCE.cancelQuickPlacement();
+        HologramLibraryClient.INSTANCE.cancel();
         ui.memory.rememberUi();
         ui.ae.cancelAeReviewNavigation();
-        if (!ui.diagnostics.captureRenderSmokeAction())
-            HologramClient.dismissRootView(ui.session.state().session, ui.session.sequence() + 1);
+        HologramClient.dismissRootView(ui.session.state().session, ui.session.sequence() + 1);
         ui.session.send("close", null, false);
         ui.host.minecraft()
             .displayGuiScreen(null);
@@ -189,7 +188,7 @@ final class HologramUiRouter {
             return;
         try (HologramUiCanvas.PointerSpace ignored = ui.canvas.pointerSpace(overlaySpace())) {
             int mx = ui.canvas.localX(x), my = ui.canvas.localY(y);
-            if (HologramBackgroundTasks.busy() && !ui.diagnostics.captureRenderSmokeAction()) {
+            if (HologramBackgroundTasks.busy()) {
                 if (button == 0) for (Control control : ui.canvas.controls())
                     if (control.enabled && control.contains(mx, my)) activate(control.id);
                 return;
@@ -366,7 +365,7 @@ final class HologramUiRouter {
         if (ui.textBoxes.key(key)) return;
         if (ui.review.consumeMaterialDialogKey(key)) return;
         if (ui.library.consumeSaveGuidanceKey(key)) return;
-        if (HologramBackgroundTasks.busy() && !ui.diagnostics.captureRenderSmokeAction()) {
+        if (HologramBackgroundTasks.busy()) {
             if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E) closeRoot();
             return;
         }
@@ -487,7 +486,7 @@ final class HologramUiRouter {
             closeRoot();
             return;
         }
-        if (HologramBackgroundTasks.busy() && !ui.diagnostics.captureRenderSmokeAction()) {
+        if (HologramBackgroundTasks.busy()) {
             if (id == 990) closeRoot();
             else if (id == 991) HologramBackgroundTasks.cancel();
 

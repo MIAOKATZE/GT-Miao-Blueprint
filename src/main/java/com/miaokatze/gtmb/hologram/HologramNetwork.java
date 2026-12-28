@@ -41,7 +41,6 @@ public final class HologramNetwork {
     private static volatile Consumer<NBTTagCompound> receiver;
     private static volatile Consumer<NBTTagCompound> interactionSender;
     private static volatile java.util.function.BiConsumer<NBTTagCompound, Object> libraryReceiver;
-    private static volatile Consumer<NBTTagCompound> libraryProbeReceiver;
     private static volatile java.util.function.BiConsumer<NBTTagCompound, net.minecraft.network.INetHandler> cutReceiver;
     private static volatile Consumer<NBTTagCompound> progressReceiver;
     private static final AtomicLong progressSequence = new AtomicLong();
@@ -809,17 +808,11 @@ public final class HologramNetwork {
         libraryReceiver = value;
     }
 
-    public static void setLibraryProbeReceiver(Consumer<NBTTagCompound> value) {
-        if (Boolean.getBoolean("gtmb.hologram.librarySocketSmoke")) libraryProbeReceiver = value;
-    }
-
     public static void sendLibrary(NBTTagCompound tag) {
         if (channel != null) channel.sendToServer(new LibraryRequest(tag));
     }
 
     static void sendLibraryReply(EntityPlayerMP player, NBTTagCompound tag) {
-        if (Boolean.getBoolean("gtmb.hologram.librarySocketSmoke")) com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramLibrarySocketServerProbe", "observe", player, tag);
         if (channel != null) channel.sendTo(new LibraryReply(tag), player);
     }
 
@@ -912,8 +905,6 @@ public final class HologramNetwork {
         public IMessage onMessage(LibraryReply message, MessageContext context) {
             java.util.function.BiConsumer<NBTTagCompound, Object> current = libraryReceiver;
             if (current != null) current.accept(message.tag, context.netHandler);
-            Consumer<NBTTagCompound> probe = libraryProbeReceiver;
-            if (probe != null) probe.accept((NBTTagCompound) message.tag.copy());
             return null;
         }
     }

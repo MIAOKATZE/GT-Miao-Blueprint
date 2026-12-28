@@ -56,35 +56,6 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:ArchitectureCraft:${packVersion("ArchitectureCraft")}:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:EnderIO:${packVersion("EnderIO")}:dev") { transitive = false }
     testCompileOnly("com.github.GTNewHorizons:EnderIO:${packVersion("EnderIO")}:dev") { transitive = false }
-
-    // Opt in only for a smoke run; this configuration is excluded from published dependencies.
-    if (providers.gradleProperty("hologramExtendedCompatibility").isPresent()) {
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:CarpentersBlocks:${packVersion("CarpentersBlocks")}:dev") { transitive = false }
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:ForgeMultipart:${packVersion("ForgeMultipart")}:dev") { transitive = false }
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:LittleTiles:${packVersion("LittleTiles")}:dev") { transitive = false }
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:ArchitectureCraft:${packVersion("ArchitectureCraft")}:dev") { transitive = false }
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:EnderIO:${packVersion("EnderIO")}:dev") { transitive = false }
-        // FMP requires CCC >= 1.4.3; 1.4.22 matches GTNH 2.9.0. CreativeCore is embedded in LittleTiles.
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:CodeChickenCore:1.4.24:dev") { transitive = false }
-        // Exact dependencies from EnderIO 2.10.51/dependencies.gradle; GTNHLib and ModularUI2 are above.
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:EnderCore:${packVersion("EnderCore")}:dev") { transitive = false }
-        runtimeOnlyNonPublishable("curse.maven:cofh-lib-220333:2388748") { transitive = false }
-        // ArchitectureCraft's TileShape reads Postea replacements; 1.2.7 matches GTNH 2.9.0.
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:Postea:${packVersion("Postea")}:dev") { transitive = false }
-    }
-    // UniMixins/MixinExtras 由 usesMixins=true 的 GTNH convention 提供。
-    if (providers.gradleProperty("hologramEssentiaSmoke").isPresent()) {
-        runtimeOnlyNonPublishable("thaumcraft:Thaumcraft:1.7.10-4.2.3.5:dev") { transitive = false }
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:ThaumicEnergistics:1.8.2-GTNH:dev") { transitive = false }
-    }
-    if (providers.gradleProperty("hologramCoordinateSmoke").isPresent()) {
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:Nuclear-Control:2.7.17:dev") { transitive = false }
-    }
-    if (providers.gradleProperty("hologramSulfurLineSmoke").isPresent()) {
-        // Exact AE2FC version from the GTNH 2.9.0 instance; finite native fluid cells are required by this fixture.
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:AE2FluidCraft-Rework:${packVersion("AE2FluidCraft-Rework")}:dev") { transitive = false }
-        runtimeOnlyNonPublishable(files("build/hologram-support/server/mods/gtswn-v1.8.67-dev.jar"))
-    }
 }
 
 // Prefer explicit -P properties, then exact-version sibling ../MIAOKATZE-Core/build/libs/ builds, then fall back to Maven.
@@ -112,28 +83,10 @@ def coreDevJar = resolveLocalCoreJar(
     "miaokatzeCoreDevJar",
     "miaokatzecore-v${coreVersion}-dev.jar"
 )
-def coreTestlabDevJar = resolveLocalCoreJar(
-    "miaokatzeCoreTestlabDevJar",
-    "miaokatzecore-v${coreVersion}-testlab-dev.jar"
-)
 def coreArtifact = coreDevJar != null ? coreDevJar : "com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:dev"
 project.ext.gtmbCoreArtifact = coreArtifact
 
 dependencies {
     if (coreArtifact instanceof File) api(files(coreArtifact))
     else api(coreArtifact) { transitive = false }
-    if (coreTestlabDevJar != null) {
-        testImplementation(files(coreTestlabDevJar))
-    } else {
-        testImplementation("com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:testlab-dev") { transitive = false }
-    }
-}
-configurations.matching { it.name == "testlabImplementation" }.configureEach {
-    if (coreTestlabDevJar != null) {
-        project.dependencies.add("testlabImplementation", project.files(coreTestlabDevJar))
-    } else {
-        project.dependencies.add("testlabImplementation", "com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:testlab-dev") {
-            transitive = false
-        }
-    }
 }

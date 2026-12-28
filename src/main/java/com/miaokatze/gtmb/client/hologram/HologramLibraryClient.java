@@ -103,7 +103,7 @@ final class HologramLibraryClient {
     private byte[] outgoing;
     private HologramLibraryProtocol.UploadWindow uploadWindow;
     private PublicUpload publicUpload;
-    private int nextChunk, sentBytes, incomingTotal, incomingIndex, page, pages = 1;
+    private int nextChunk, sentBytes, incomingTotal, page, pages = 1;
     private boolean ready, inFlight, loading, preparing;
     private HologramLibraryDownload.Assembly incoming;
     private volatile long generation;
@@ -412,11 +412,7 @@ final class HologramLibraryClient {
     private Runnable pendingPreviewStart;
     private UUID libraryActor;
     private PendingDiskSave pendingDiskSave;
-    private volatile NBTTagCompound saveWitness = new NBTTagCompound();
     private long lastSaveStatus;
-    private NBTTagList saveTransitions = new NBTTagList();
-    private NBTTagCompound lastSaveTransition = new NBTTagCompound();
-    private int saveTraceEvents, downloadProgressMarker;
     private long backgroundTaskToken;
     private HologramPlacementView.Entry taskView;
     private SaveCommand draftSave, cancelledSourceSave;
@@ -532,98 +528,6 @@ final class HologramLibraryClient {
         }
     }
 
-    static NBTTagCompound actualSaveState() {
-        NBTTagCompound observed = INSTANCE.saveState();
-        observed.setTag("lastTransition", INSTANCE.lastSaveTransition.copy());
-        observed.setTag("transitions", INSTANCE.saveTransitions.copy());
-        return observed;
-    }
-
-    private NBTTagCompound saveState() {
-        Minecraft mc = Minecraft.getMinecraft();
-        HologramState current = HologramClient.state;
-        long now = System.nanoTime();
-        NBTTagCompound observed = new NBTTagCompound();
-        observed.setLong("observedAtNanos", now);
-        observed.setLong("generation", generation);
-        observed.setString("expectedSession", incomingSaveSession);
-        observed.setLong("expectedRevision", incomingSaveRevision);
-        observed.setString("currentSession", current == null ? "" : current.session);
-        observed.setLong("currentRevision", current == null ? -1 : current.data.getLong("planRevision"));
-        observed.setString(
-            "saveReceiptSha256",
-            HologramBlueprintArtifact.hash(incomingSaveReceipt.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        observed.setBoolean("sameWorld", mc.theWorld != null && mc.theWorld == libraryWorld);
-        observed.setBoolean(
-            "sameActor",
-            mc.thePlayer != null && mc.thePlayer.getUniqueID()
-                .equals(libraryActor));
-        observed.setString(
-            "screen",
-            mc.currentScreen == null ? ""
-                : mc.currentScreen.getClass()
-                    .getName());
-        observed.setString("status", status);
-        observed.setBoolean("incoming", incoming != null);
-        observed.setInteger("incomingBytes", incoming == null ? 0 : incoming.size());
-        observed.setInteger("incomingTotal", incomingTotal);
-        observed.setInteger("incomingIndex", incomingIndex);
-        observed.setString("incomingSha256", incomingHash);
-        observed.setString("incomingEncoding", incomingEncoding);
-        observed.setInteger("incomingDecodedTotal", incomingDecodedTotal);
-        observed.setBoolean("capturePreview", incomingCapturePreview);
-        observed.setBoolean("localSaveReceipt", incomingLocalSaveReceipt);
-        observed.setBoolean("downloadExpected", downloadExpected);
-        observed.setBoolean("draftPending", draftPending);
-        observed.setBoolean("preparing", preparing);
-        observed.setBoolean("pendingPreviewStart", pendingPreviewStart != null);
-        observed.setBoolean("previewCapture", previewCapture != null);
-        observed.setBoolean("pendingDiskSave", pendingDiskSave != null);
-        observed.setBoolean("diskFinalizing", pendingDiskSave != null && pendingDiskSave.finalizing);
-        observed.setString("outgoingOp", outgoingOp);
-        observed.setInteger("outgoingBytes", outgoing == null ? 0 : outgoing.length);
-        observed.setInteger("sentBytes", sentBytes);
-        observed.setInteger("nextChunk", nextChunk);
-        observed.setBoolean("ready", ready);
-        observed.setBoolean("inFlight", inFlight);
-        observed.setInteger("workerActive", worker.getActiveCount());
-        observed.setInteger(
-            "workerQueued",
-            worker.getQueue()
-                .size());
-        observed.setLong("waitingStateNanos", saveProgress.waitingSince == 0 ? 0 : now - saveProgress.waitingSince);
-        observed.setLong("idleNanos", saveProgress.progressedAt == 0 ? 0 : now - saveProgress.progressedAt);
-        return observed;
-    }
-
-    private void traceSave(String phase) {
-        if (!Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")) return;
-        NBTTagCompound observed = saveState();
-        observed.setString("phase", phase);
-        lastSaveTransition = observed;
-        if (saveTraceEvents++ >= 16) return;
-        saveTransitions.appendTag(observed.copy());
-        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info(
-            "Blueprint save phase=" + phase
-                + " receiptSha="
-                + observed.getString("saveReceiptSha256")
-                    .substring(0, 12)
-                + " revision="
-                + observed.getLong("currentRevision")
-                + "/"
-                + incomingSaveRevision
-                + " received="
-                + observed.getInteger("incomingBytes")
-                + "/"
-                + incomingTotal
-                + " sent="
-                + sentBytes
-                + "/"
-                + observed.getInteger("outgoingBytes")
-                + " waitingState="
-                + observed.getBoolean("pendingPreviewStart"));
-    }
-
     private static final class PendingDiskSave {
 
         final HologramBlueprintArtifact.PairWrite write;
@@ -644,23 +548,6 @@ final class HologramLibraryClient {
             this.backgroundToken = backgroundToken;
             integrated = !dedicated();
         }
-    }
-
-    /** Actual packet and render evidence only; ordinary clients retain no witness payloads. */
-    static NBTTagCompound actualSaveWitness() {
-        return Boolean.getBoolean("gtmb.hologram.previewCaptureWitness") ? (NBTTagCompound) INSTANCE.saveWitness.copy()
-            : new NBTTagCompound();
-    }
-
-    private void recordSaveWitness(String key, NBTTagCompound proof) {
-        if (!Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")) return;
-        NBTTagCompound observed = (NBTTagCompound) saveWitness.copy();
-        observed.setTag(key, proof.copy());
-        if ("ownerDiskAck".equals(key)) observed.setTag("ackBlueprintSaved", proof.copy());
-        if ("saveCommittedReply".equals(key) || "saveRejectedReply".equals(key))
-            observed.setTag("finalOutcome", proof.copy());
-        observed.setLong("observedAtNanos", System.nanoTime());
-        saveWitness = observed;
     }
 
     HologramLibraryClient() {}
@@ -1289,46 +1176,6 @@ final class HologramLibraryClient {
             .trim();
         if (detail.isEmpty()) return "服务器蓝图库请求失败";
         return detail.startsWith("服务器蓝图库") ? detail : "服务器蓝图库：" + detail;
-    }
-
-    NBTTagCompound smokeQuickState() {
-        Minecraft mc = Minecraft.getMinecraft();
-        NBTTagCompound observed = new NBTTagCompound();
-        observed.setBoolean("active", quickPreview);
-        observed.setLong("token", backgroundTaskToken);
-        observed.setString("status", status);
-        observed.setLong("generation", generation);
-        observed.setBoolean("preparing", preparing);
-        observed.setBoolean("loading", loading);
-        observed.setBoolean("ready", ready);
-        observed.setBoolean("inFlight", inFlight);
-        observed.setBoolean("bytesAwaitingBootstrap", false);
-        observed.setString("transfer", outgoingId);
-        observed.setString("transferOp", outgoingOp);
-        observed.setInteger("sentBytes", sentBytes);
-        observed.setInteger("outgoingBytes", outgoing == null ? 0 : outgoing.length);
-        observed.setInteger("expectedSlot", quickSlot);
-        observed.setString("expectedToolUuid", quickToolId);
-        observed.setBoolean("sameWorld", libraryWorld == mc.theWorld);
-        observed.setString(
-            "screen",
-            mc.currentScreen == null ? ""
-                : mc.currentScreen.getClass()
-                    .getName());
-        if (mc.thePlayer != null) {
-            net.minecraft.item.ItemStack held = mc.thePlayer.getHeldItem();
-            observed.setInteger("heldSlot", mc.thePlayer.inventory.currentItem);
-            observed.setInteger("heldStackIdentity", held == null ? 0 : System.identityHashCode(held));
-            observed.setBoolean(
-                "heldProjector",
-                com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held));
-            observed.setString(
-                "heldToolUuid",
-                held == null || !held.hasTagCompound() ? ""
-                    : held.getTagCompound()
-                        .getString("gtitHologramToolId"));
-        }
-        return observed;
     }
 
     boolean busy() {
@@ -3376,7 +3223,6 @@ final class HologramLibraryClient {
             || draftPending
             || quickPreview
             || pendingDiskSave != null;
-        if (activeTransfer && !incomingSaveReceipt.isEmpty()) traceSave("cancel_before_clear");
         if (previewCapture != null) previewCapture.cancel();
         previewCapture = null;
         pendingPreviewStart = null;
@@ -3626,7 +3472,6 @@ final class HologramLibraryClient {
             incomingArtifactVersion = artifactVersion;
             incomingDecodedTotal = decodedTotal;
             incomingTotal = total;
-            incomingIndex = 0;
             preparing = false;
             incomingId = reply.getString("transfer");
             diagnosticTransfer = incomingId;
@@ -3642,11 +3487,6 @@ final class HologramLibraryClient {
                 saveProgress.begin(
                     System.nanoTime(),
                     HologramClient.state.data.getLong("planRevision") != incomingSaveRevision);
-                saveTransitions = new NBTTagList();
-                saveWitness = new NBTTagCompound();
-                recordSaveWitness("downloadBeginReply", reply);
-                saveTraceEvents = downloadProgressMarker = 0;
-                traceSave("download_begin");
             } else saveProgress.clear();
             status = "下载中 · 等待服务器分片";
         } else if ("downloadChunk".equals(op)) {
@@ -3658,16 +3498,9 @@ final class HologramLibraryClient {
                 failTask("download.chunk.invalid", "下载分片无效，请重试");
                 return;
             }
-            incomingIndex++;
             lastActivity = System.nanoTime();
             if (incomingCapturePreview) {
                 saveProgress.progress(System.nanoTime());
-                int marker = (int) ((long) incoming.size() * 4 / incomingTotal);
-                if (incomingIndex == 1) traceSave("download_first_chunk");
-                else if (marker > downloadProgressMarker && marker < 4) {
-                    downloadProgressMarker = marker;
-                    traceSave("download_progress_" + marker);
-                }
             }
         } else if ("downloadDone".equals(op)) {
             downloadDoneObserved = true;
@@ -3700,7 +3533,6 @@ final class HologramLibraryClient {
             preparing = true;
             if (capturePreview) {
                 saveProgress.progress(System.nanoTime());
-                traceSave("download_done");
             }
             incoming = null;
             incomingId = "";
@@ -3734,7 +3566,6 @@ final class HologramLibraryClient {
                     main(() -> {
                         if (token != generation) return;
                         saveProgress.progress(System.nanoTime());
-                        traceSave("preview_snapshot_ready");
                         Runnable start = () -> {
                             if (!saveSourceCurrent(token, saveSession, saveRevision)) return;
                             if (!savePreviewReady(token, saveSession, saveRevision)) return;
@@ -3766,14 +3597,12 @@ final class HologramLibraryClient {
                                     if (token != generation) return;
                                     failSave("结构预览保存失败：" + HologramUiText.reason(failure.getMessage()), failure);
                                 });
-                            traceSave("preview_capture_queued");
                         };
                         if (saveSourceCurrent(token, saveSession, saveRevision)
                             && savePreviewReady(token, saveSession, saveRevision)) start.run();
                         else if (saveSourceAwaiting(token, saveSession, saveRevision)) {
                             pendingPreviewStart = start;
                             status = "保存内容已接收，正在等待对应的蓝图状态";
-                            traceSave("waiting_exact_state");
                         } else failSave("蓝图来源已变化，请重新保存", null);
                     });
                 } else throw new java.io.IOException("下载没有对应的蓝图请求");
@@ -3830,8 +3659,6 @@ final class HologramLibraryClient {
                 .equals(reply.getString(field))) return;
         if (acknowledgement.getLong("planRevision") != reply.getLong("planRevision")
             || reply.getInteger("artifactVersion") != HologramBlueprintArtifact.VERSION) return;
-        recordSaveWitness(committed ? "saveCommittedReply" : "saveRejectedReply", reply);
-        traceSave(committed ? "owner_committed" : "owner_rejected");
         pending.finalizing = true;
         preparing = true;
         localProgressPhase = committed ? "library.commit" : "library.rollback";
@@ -3912,11 +3739,6 @@ final class HologramLibraryClient {
         localProgressPhase = "library.disk";
         if (!saveSourceCurrent(token, session, revision)) return;
         saveProgress.progress(System.nanoTime());
-        traceSave("preview_rendered");
-        if (Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")) {
-            NBTTagCompound capture = HologramBlueprintPreview.lastCaptureWitness();
-            recordSaveWitness("nativePreviewWitness", capture);
-        }
         work(() -> {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!ImageIO.write(image, "png", output)) throw new java.io.IOException("PNG encoder unavailable");
@@ -3968,18 +3790,8 @@ final class HologramLibraryClient {
                 originalBackgroundToken);
             preparing = true;
             lastSaveStatus = System.nanoTime();
-            if (acknowledgement.getBoolean("localSaveReceipt")) {
-                NBTTagCompound readback = (NBTTagCompound) acknowledgement.copy();
-                readback.setString("path", local.path);
-                readback.setInteger("jsonBytes", local.jsonBytes);
-                readback.setInteger("pngBytes", local.pngBytes);
-                recordSaveWitness("localPairReadback", readback);
-                traceSave("local_pair_readback");
-            }
             HologramClient.stampSemanticRevision(acknowledgement);
             HologramNetwork.sendAction(acknowledgement);
-            recordSaveWitness("ownerDiskAck", acknowledgement);
-            traceSave("owner_disk_ack");
             status = "JSON 与 PNG 已写入，正在确认蓝图库索引";
         });
     }

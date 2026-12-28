@@ -3,22 +3,17 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import static com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.mark;
-
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -39,7 +34,6 @@ import com.github.bsideup.jabel.Desugar;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.Stage;
 import com.miaokatze.gtmb.hologram.HologramAeNativePreview;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramBlueprintCompactCodec;
@@ -62,10 +56,6 @@ public final class HologramBlueprintPreview {
     static final int SIZE = 640;
     private static final ArrayBlockingQueue<Request> REQUESTS = new ArrayBlockingQueue<>(4);
     private static final HologramBlueprintPreview LISTENER = new HologramBlueprintPreview();
-    private static final Map<NBTTagCompound, SourceReceipt> SOURCES = new IdentityHashMap<>();
-    private static final ArrayDeque<NBTTagCompound> SOURCE_ORDER = new ArrayDeque<>();
-    private static final AtomicLong CAPTURE_GENERATION = new AtomicLong();
-    private static volatile NBTTagCompound captureWitness = new NBTTagCompound();
     private static volatile boolean installed;
 
     private HologramBlueprintPreview() {}
@@ -79,14 +69,11 @@ public final class HologramBlueprintPreview {
         throws IOException {
         if (exactJson == null || exactJson.length == 0 || exactJson.length > HologramBlueprintArtifact.MAX_JSON_BYTES)
             throw new IOException("Blueprint preview JSON byte budget");
-        boolean witness = Boolean.getBoolean("gtmb.hologram.previewCaptureWitness");
-        byte[] sourceJson = witness ? exactJson.clone() : exactJson;
         try {
-            JsonObject share = HologramBlueprintCompactCodec.parse(sourceJson);
+            JsonObject share = HologramBlueprintCompactCodec.parse(exactJson);
             JsonObject blueprint = HologramBlueprintCompactCodec.documentBlueprint(share);
             JsonArray sourceCells = blueprint.getAsJsonArray("cells");
             NBTTagCompound data = expandedDisplay(blueprint, sourceCells, progress);
-            if (witness) rememberSource(data, HologramBlueprintArtifact.hash(sourceJson));
             return data;
         } catch (RuntimeException invalid) {
             throw new IOException("Invalid blueprint preview JSON", invalid);
@@ -505,23 +492,19 @@ public final class HologramBlueprintPreview {
 
     static Request capture(NBTTagCompound exactSnapshot, double yaw, double pitch, BooleanSupplier current,
         Consumer<BufferedImage> done, Consumer<Throwable> failure) {
-        return queue(new Request(exactSnapshot, null, yaw, pitch, current, done, failure));
+        return queue(new Request(exactSnapshot, false, yaw, pitch, current, done, failure));
     }
 
     /** The local save worker owns the detached display rows and never mutates them after submission. */
-    static Request captureOwned(NBTTagCompound exactSnapshot, byte[] exactJson, double yaw, double pitch,
-        HologramLocalSaveTrace trace, BooleanSupplier current, Consumer<BufferedImage> done,
-        Consumer<Throwable> failure) {
-        String hash = Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")
-            ? HologramBlueprintArtifact.hash(exactJson)
-            : "";
-        return queue(new Request(exactSnapshot, hash, yaw, pitch, current, done, failure, trace));
+    static Request captureOwned(NBTTagCompound exactSnapshot, double yaw, double pitch, BooleanSupplier current,
+        Consumer<BufferedImage> done, Consumer<Throwable> failure) {
+        return queue(new Request(exactSnapshot, true, yaw, pitch, current, done, failure));
     }
 
     static Request captureNative(HologramState view, double yaw, double pitch, BooleanSupplier current,
         Consumer<BufferedImage> done, Consumer<Throwable> failure) {
         if (view.nativeViewport == null) throw new IllegalArgumentException("Native render revision required");
-        Request request = new Request(view.data, "", yaw, pitch, current, done, failure);
+        Request request = new Request(view.data, true, yaw, pitch, current, done, failure);
         request.nativeView = view;
         return queue(request);
     }
@@ -531,7 +514,6 @@ public final class HologramBlueprintPreview {
             request.fail(new IOException("Blueprint preview queue is full"));
             return request;
         }
-        mark(request.saveTrace, Stage.CAPTURE_RENDER_QUEUED);
         try {
             Minecraft.getMinecraft()
                 .func_152344_a(HologramBlueprintPreview::install);
@@ -550,78 +532,16 @@ public final class HologramBlueprintPreview {
         installed = true;
     }
 
-    /** The renderer uses this scoped flag to omit editor outlines, role labels, selection, and annotations. */
-
-    /**
-     * Read-only opt-in evidence from an actual successful END capture. RGB SHA-256 packs unsigned R, G, B bytes,
-     * three bytes per pixel, top-left row-major order, without alpha. The published compound is never mutated.
-     */
-    public static NBTTagCompound lastCaptureWitness() {
-        return (NBTTagCompound) captureWitness.copy();
-    }
-
-    private static void rememberSource(NBTTagCompound snapshot, String hash) {
-        synchronized (SOURCES) {
-            while (SOURCES.size() >= 4) SOURCES.remove(SOURCE_ORDER.removeFirst());
-            // Retain a private frozen value as well as its identity: caller edits cannot inherit trusted provenance.
-            SOURCES.put(snapshot, new SourceReceipt((NBTTagCompound) snapshot.copy(), hash));
-            SOURCE_ORDER.addLast(snapshot);
-        }
-    }
-
-    private static SourceReceipt takeSource(NBTTagCompound snapshot) {
-        synchronized (SOURCES) {
-            SourceReceipt source = SOURCES.remove(snapshot);
-            SOURCE_ORDER.removeIf(value -> value == snapshot);
-            return source;
-        }
-    }
-
-    private static void recordWitness(Request request) {
-        if (!Boolean.getBoolean("gtmb.hologram.previewCaptureWitness") || request.sourceJsonSha256.isEmpty()
-            || request.rgbSha256.isEmpty()
-            || !request.readbackSucceeded
-            || !request.nativeRendering) return;
-        NBTTagCompound witness = new NBTTagCompound();
-        witness.setString("sourceJsonSha256", request.sourceJsonSha256);
-        witness.setString("rgbSha256", request.rgbSha256);
-        witness.setString("rgbPacking", "RGB8_TOP_LEFT_ROW_MAJOR");
-        witness.setInteger("width", SIZE);
-        witness.setInteger("height", SIZE);
-        witness.setBoolean("renderTickEnd", true);
-        witness.setBoolean("readbackSucceeded", true);
-        witness.setBoolean("nativeRendering", true);
-        witness.setDouble("cameraYaw", request.yaw);
-        witness.setDouble("cameraPitch", request.pitch);
-        witness.setInteger("preexistingErrorCount", request.preexistingErrorCount);
-        witness.setLong("captureGeneration", CAPTURE_GENERATION.incrementAndGet());
-        captureWitness = witness;
-    }
-
-    private static final class SourceReceipt {
-
-        private final NBTTagCompound snapshot;
-        private final String hash;
-
-        SourceReceipt(NBTTagCompound snapshot, String hash) {
-            this.snapshot = snapshot;
-            this.hash = hash;
-        }
-    }
-
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderTick(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Request request = REQUESTS.poll();
         if (request == null) return;
-        mark(request.saveTrace, Stage.RENDER_END_POLL);
         try {
             request.requireCurrent();
             BufferedImage image = render(request);
             request.requireCurrent();
             if (request.completed.compareAndSet(false, true)) {
-                recordWitness(request);
-                mark(request.saveTrace, Stage.RENDER_IMAGE_READY);
                 request.done.accept(image);
             }
         } catch (Throwable failure) {
@@ -636,36 +556,18 @@ public final class HologramBlueprintPreview {
         private final BooleanSupplier current;
         private final Consumer<BufferedImage> done;
         private final Consumer<Throwable> failure;
-        private final String sourceJsonSha256;
-        private final HologramLocalSaveTrace saveTrace;
         private final AtomicBoolean completed = new AtomicBoolean();
-        private String rgbSha256 = "";
-        private int preexistingErrorCount;
-        private boolean nativeRendering, readbackSucceeded;
         private volatile boolean cancelled;
         private HologramState nativeView;
 
-        Request(NBTTagCompound snapshot, String ownedSourceHash, double yaw, double pitch, BooleanSupplier current,
+        Request(NBTTagCompound snapshot, boolean owned, double yaw, double pitch, BooleanSupplier current,
             Consumer<BufferedImage> done, Consumer<Throwable> failure) {
-            this(snapshot, ownedSourceHash, yaw, pitch, current, done, failure, null);
-        }
-
-        Request(NBTTagCompound snapshot, String ownedSourceHash, double yaw, double pitch, BooleanSupplier current,
-            Consumer<BufferedImage> done, Consumer<Throwable> failure, HologramLocalSaveTrace saveTrace) {
-            this.saveTrace = saveTrace;
             if (!Double.isFinite(yaw) || !Double.isFinite(pitch))
                 throw new IllegalArgumentException("Invalid preview camera");
             this.yaw = yaw;
             this.pitch = pitch;
             Objects.requireNonNull(snapshot);
-            if (ownedSourceHash == null) {
-                SourceReceipt source = takeSource(snapshot);
-                sourceJsonSha256 = source == null ? "" : source.hash;
-                this.snapshot = (NBTTagCompound) (source == null ? snapshot : source.snapshot).copy();
-            } else {
-                sourceJsonSha256 = ownedSourceHash;
-                this.snapshot = snapshot;
-            }
+            this.snapshot = owned ? snapshot : (NBTTagCompound) snapshot.copy();
             this.current = Objects.requireNonNull(current);
             this.done = Objects.requireNonNull(done);
             this.failure = Objects.requireNonNull(failure);
@@ -693,12 +595,8 @@ public final class HologramBlueprintPreview {
     }
 
     private static BufferedImage render(Request request) throws Exception {
-        boolean witness = Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")
-            && !request.sourceJsonSha256.isEmpty();
-        if (witness) request.preexistingErrorCount = clearPreexistingErrors();
         if (!OpenGlHelper.isFramebufferEnabled()) throw new IOException("Native framebuffer previews are unavailable");
         HologramState state = request.nativeView != null ? request.nativeView : completeSnapshot(request.snapshot);
-        mark(request.saveTrace, Stage.RENDER_STATE_READY);
         MiaoVisonLiteRenderer viewport = new MiaoVisonLiteRenderer(
             new HologramPreviewAssets(),
             MiaoVisonLiteRenderer.View.CAPTURE);
@@ -745,38 +643,19 @@ public final class HologramBlueprintPreview {
             GL11.glLoadIdentity();
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             request.requireCurrent();
-            mark(request.saveTrace, Stage.NATIVE_SUBMIT_BEGIN);
             viewport
                 .preview(state, 0, 0, SIZE, SIZE, request.yaw, request.pitch, 1, Integer.MAX_VALUE, 0, -1, -1, -1, -1);
             String materialFailure = viewport.captureFailure(state);
             if (!materialFailure.isEmpty()) throw new IOException(materialFailure);
-            request.nativeRendering = true;
-            mark(request.saveTrace, Stage.NATIVE_SUBMIT_CHECKED);
             request.requireCurrent();
             ByteBuffer pixels = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-            mark(request.saveTrace, Stage.GL_READBACK_BEGIN);
             framebuffer.readRgba(saved, pixels);
-            if (witness) {
-                int error = GL11.glGetError();
-                if (error != GL11.GL_NO_ERROR) throw new IOException("Native preview readback GL error: " + error);
-            }
-            request.readbackSucceeded = true;
-            mark(request.saveTrace, Stage.GL_READBACK_DONE);
             int[] colors = new int[SIZE * SIZE];
             for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) {
                 int offset = (y * SIZE + x) * 4;
                 colors[(SIZE - 1 - y) * SIZE + x] = (pixels.get(offset) & 255) << 16
                     | (pixels.get(offset + 1) & 255) << 8
                     | pixels.get(offset + 2) & 255;
-            }
-            if (witness) {
-                byte[] rgb = new byte[SIZE * SIZE * 3];
-                for (int pixel = 0; pixel < colors.length; pixel++) {
-                    rgb[pixel * 3] = (byte) (colors[pixel] >>> 16);
-                    rgb[pixel * 3 + 1] = (byte) (colors[pixel] >>> 8);
-                    rgb[pixel * 3 + 2] = (byte) colors[pixel];
-                }
-                request.rgbSha256 = HologramBlueprintArtifact.hash(rgb);
             }
             BufferedImage image = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_RGB);
             image.setRGB(0, 0, SIZE, SIZE, colors, 0, SIZE);
@@ -792,14 +671,6 @@ public final class HologramBlueprintPreview {
                 }
             }
         }
-    }
-
-    /** The END callback may inherit an older GUI/mod error; retain all errors produced by this capture afterward. */
-    private static int clearPreexistingErrors() throws IOException {
-        for (int count = 0; count < 16; count++) {
-            if (GL11.glGetError() == GL11.GL_NO_ERROR) return count;
-        }
-        throw new IOException("Native preview preexisting GL errors could not be cleared");
     }
 
     /** Registry resolution and audited AE visual factories run only in the client render context. */
@@ -948,5 +819,4 @@ public final class HologramBlueprintPreview {
             if (total > 64L * 1024 * 1024) throw new IOException("Blueprint preview total NBT byte budget");
         }
     }
-
 }

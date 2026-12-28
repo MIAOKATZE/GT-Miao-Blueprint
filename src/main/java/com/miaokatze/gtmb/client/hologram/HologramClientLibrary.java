@@ -3,8 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import static com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.mark;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,7 +15,6 @@ import java.util.UUID;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.Stage;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramBlueprintFiles;
 import com.miaokatze.gtmb.hologram.HologramLibraryFacade;
@@ -358,47 +355,37 @@ final class HologramClientLibrary {
     /** Save validation and actual readback remain separate from display-only catalog hints. */
     LocalSave prepareLocalSave(byte[] data, byte[] preview, String id, java.util.function.BooleanSupplier stillCurrent)
         throws IOException {
-        return prepareSavePair(data, preview, id, stillCurrent, blueprint(data), null, LocalSaveIntent.STRICT);
+        return prepareSavePair(data, preview, id, stillCurrent, blueprint(data), LocalSaveIntent.STRICT);
     }
 
     LocalSave preparePrivateDocumentSave(byte[] data, byte[] preview, String id,
         java.util.function.BooleanSupplier stillCurrent) throws IOException {
-        return preparePrivateDocumentSave(data, preview, id, stillCurrent, null);
-    }
-
-    LocalSave preparePrivateDocumentSave(byte[] data, byte[] preview, String id,
-        java.util.function.BooleanSupplier stillCurrent, HologramLocalSaveTrace trace) throws IOException {
-        return preparePrivateDocumentSave(data, preview, id, stillCurrent, trace, LocalSaveIntent.STRICT);
+        return preparePrivateDocumentSave(data, preview, id, stillCurrent, LocalSaveIntent.STRICT);
     }
 
     EditorSave prepareEditorSave(FrozenDraft prepared, byte[] freshlyCapturedPng, String id,
-        java.util.function.BooleanSupplier stillCurrent, HologramLocalSaveTrace trace) throws IOException {
+        java.util.function.BooleanSupplier stillCurrent) throws IOException {
         HologramBlueprintArtifact.Artifact pair = prepared.bindLocalSave(id, freshlyCapturedPng);
-        mark(trace, Stage.BOUND_PAIR_READY);
         LocalSave saved = preparePrivateDocumentSave(
             pair.json,
             pair.png,
             id,
             stillCurrent,
-            trace,
             prepared.incompleteAuthorIntent());
         return new EditorSave(saved, pair.json);
     }
 
     private LocalSave preparePrivateDocumentSave(byte[] data, byte[] preview, String id,
-        java.util.function.BooleanSupplier stillCurrent, HologramLocalSaveTrace trace,
-        LocalSaveIntent incompleteAuthorIntent) throws IOException {
+        java.util.function.BooleanSupplier stillCurrent, LocalSaveIntent incompleteAuthorIntent) throws IOException {
         JsonObject blueprint = com.miaokatze.gtmb.hologram.HologramBlueprintCompactCodec
             .documentBlueprint(com.miaokatze.gtmb.hologram.HologramBlueprintCompactCodec.localMetadata(data));
         JsonObject header = blueprint(blueprint);
-        mark(trace, Stage.PAIR_INPUT_READY);
-        return prepareSavePair(data, preview, id, stillCurrent, header, trace, incompleteAuthorIntent);
+        return prepareSavePair(data, preview, id, stillCurrent, header, incompleteAuthorIntent);
     }
 
     private synchronized LocalSave prepareSavePair(byte[] data, byte[] preview, String id,
-        java.util.function.BooleanSupplier stillCurrent, JsonObject blueprint, HologramLocalSaveTrace trace,
-        LocalSaveIntent incompleteAuthorIntent) throws IOException {
-        mark(trace, Stage.TARGET_BEGIN);
+        java.util.function.BooleanSupplier stillCurrent, JsonObject blueprint, LocalSaveIntent incompleteAuthorIntent)
+        throws IOException {
         Path previous = file(id);
         if (previous.getFileName()
             .toString()
@@ -418,18 +405,13 @@ final class HologramClientLibrary {
         if (incompleteAuthorIntent == LocalSaveIntent.STRICT
             && (string(blueprint, "authorName").isEmpty() || string(blueprint, "authorUuid").isEmpty()))
             throw new IOException("蓝图缺少完整作者信息");
-        mark(trace, Stage.TARGET_READY);
-        mark(trace, Stage.STAGED_WRITE_BEGIN);
         HologramBlueprintArtifact.PairWrite written = pairIo.write(target, data, preview, stillCurrent);
-        mark(trace, Stage.STAGED_WRITE_DONE);
         try {
             HologramBlueprintArtifact.Artifact actual = pairIo.read(target);
             if (!written.jsonSha256.equals(actual.jsonSha256) || !written.pngSha256.equals(actual.pngSha256))
                 throw new IOException("Actual saved artifact differs from written bytes");
             if (!stillCurrent.getAsBoolean()) throw new IOException("Blueprint save source changed");
-            mark(trace, Stage.READBACK_READY);
             HologramBlueprintFiles.track(directory, id, written);
-            mark(trace, Stage.INDEX_READY);
             entryCache.put(
                 target.toString(),
                 new CachedEntry(new Entry(id, blueprint, actual.json.length, false, true), target));

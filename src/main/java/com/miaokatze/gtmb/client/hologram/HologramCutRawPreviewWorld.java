@@ -200,11 +200,6 @@ final class HologramCutRawPreviewWorld extends HologramDetachedClientWorld {
         final Block block;
         final HologramCutModel.Appearance appearance;
         TileEntity tile;
-        NBTTagCompound factoryPayload;
-        NBTTagList partReaderInputs;
-        String nativeClass = "", factoryPayloadKind = "";
-        int nativeReaderCalls;
-        boolean nativeReaderCompleted;
         boolean attempted, loading, staticFailed, dynamicFailed;
 
         Cell(NBTTagCompound row) {

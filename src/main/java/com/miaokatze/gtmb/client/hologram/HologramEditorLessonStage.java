@@ -339,13 +339,15 @@ final class HologramEditorLessonStage {
         return point(end[0] + 3.5, end[1] + .5, end[2] + 2.5);
     }
 
-    NBTTagCompound inspection() {
-        NBTTagCompound result = renderer.inspection();
-        result.setString("sample", "MTEElectricBlastFurnace / physical 36-cell observed plan");
-        result.setBoolean("formationClaim", false);
-        result.setBoolean("worldMutation", false);
-        result.setBoolean("snapshotPresented", rendered == geometry.scene() && result.getLong("frames") > 0);
-        return result;
+    void describeLesson(NBTTagCompound engine) {
+        engine.setLong("renderedCellCount", renderer.renderedCells());
+        engine.setBoolean("snapshotPresented", rendered == geometry.scene() && renderer.presented());
+        engine.setInteger(
+            "modelCellCount",
+            geometry.scene()
+                .getTagList("cells", 10)
+                .tagCount());
+        engine.setInteger("selectedCellCount", geometry.count());
     }
 
     double[] cornerPoint(boolean last) {

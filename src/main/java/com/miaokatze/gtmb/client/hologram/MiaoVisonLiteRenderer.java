@@ -26,7 +26,6 @@ import org.lwjgl.opengl.GL11;
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
-import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteOutline;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteSession;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteTarget;
 
@@ -112,9 +111,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     static long previewGeometryPublications, previewWorkerCompletedRuns, previewWorkerSpecialFallbacks;
     static long previewWorkerProjectedCells, previewBoundaryOverlapFrames;
     static long previewHoverScans;
-    private static final PreviewTimings PREVIEW_TIMINGS = Boolean.getBoolean("gtmb.testlab.renderParity")
-        ? new PreviewTimings()
-        : null;
 
     @com.github.bsideup.jabel.Desugar
     record MaterialPresentation(HologramState state, long serial, long drawnAtNanos, int submittedCells,
@@ -1012,87 +1008,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             cachedMarkers.add(marker);
             lastPreviewRoleMarkers++;
             if (nativeMarker.cell.anchor) lastPreviewAnchorMarkers++;
-        }
-    }
-
-    static Map<String, Number> previewTiming() {
-        return PREVIEW_TIMINGS == null ? java.util.Collections.emptyMap() : PREVIEW_TIMINGS.snapshot();
-    }
-
-    /** Render-thread measurements collected only by the opt-in paired client probe. */
-    private static final class PreviewTimings {
-
-        private static final String[] STAGES = { "preparation", "glSetup", "hover", "materials", "nativeModels",
-            "boundary", "outline", "overlays" };
-        private final long[] elapsed = new long[STAGES.length], prefixTotals = new long[STAGES.length];
-        private Object source;
-        private long clock, prefixFrames, frames;
-        private long prefixReplayedOutlineVertices, prefixRecordedOutlineBatches;
-        private int outlineVertices, boundaryVertices, streamed;
-        private int replayedOutlineVertices, recordedOutlineBatches;
-        private long residentOutlineBytes;
-        private long boundaryProjectionBytes, peakBoundaryProjectionBytes;
-        private float outlineDensity, lineWidth;
-
-        void begin(Object next) {
-            if (source != next) {
-                source = next;
-                prefixFrames = frames = 0;
-                prefixReplayedOutlineVertices = prefixRecordedOutlineBatches = 0;
-                java.util.Arrays.fill(prefixTotals, 0);
-            }
-            clock = System.nanoTime();
-        }
-
-        void mark(int stage) {
-            long now = System.nanoTime();
-            elapsed[stage] = now - clock;
-            clock = now;
-        }
-
-        void outline(float density, float width, int vertices, boolean stream, int boundary,
-            MiaoVisonLiteOutline cache) {
-            outlineDensity = density;
-            lineWidth = width;
-            outlineVertices = vertices;
-            streamed = stream ? 1 : 0;
-            boundaryVertices = boundary;
-            replayedOutlineVertices = cache == null ? 0 : cache.replayedVertices();
-            recordedOutlineBatches = cache == null ? 0 : cache.recordings();
-            residentOutlineBytes = cache == null ? 0 : cache.retainedBytes();
-        }
-
-        void end(boolean complete) {
-            boundaryProjectionBytes = peakBoundaryProjectionBytes = 0;
-            frames++;
-            if (complete) return;
-            prefixFrames++;
-            prefixReplayedOutlineVertices += replayedOutlineVertices;
-            prefixRecordedOutlineBatches += recordedOutlineBatches;
-            for (int i = 0; i < prefixTotals.length; i++) prefixTotals[i] += elapsed[i];
-        }
-
-        Map<String, Number> snapshot() {
-            Map<String, Number> result = new LinkedHashMap<>();
-            for (int i = 0; i < STAGES.length; i++) {
-                result.put(STAGES[i] + "Nanos", elapsed[i]);
-                result.put(STAGES[i] + "PrefixCumulativeNanos", prefixTotals[i]);
-            }
-            result.put("frames", frames);
-            result.put("prefixFrames", prefixFrames);
-            result.put("outlineDensity", outlineDensity);
-            result.put("outlineVertices", outlineVertices);
-            result.put("boundaryVertices", boundaryVertices);
-            result.put("lineWidth", lineWidth);
-            result.put("outlineStreamed", streamed);
-            result.put("replayedOutlineVertices", replayedOutlineVertices);
-            result.put("recordedOutlineBatches", recordedOutlineBatches);
-            result.put("residentOutlineBytes", residentOutlineBytes);
-            result.put("boundaryProjectionBytes", boundaryProjectionBytes);
-            result.put("peakBoundaryProjectionBytes", peakBoundaryProjectionBytes);
-            result.put("prefixReplayedOutlineVertices", prefixReplayedOutlineVertices);
-            result.put("prefixRecordedOutlineBatches", prefixRecordedOutlineBatches);
-            return result;
         }
     }
 

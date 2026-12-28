@@ -1401,20 +1401,19 @@ final class HologramUiPreview {
     }
 
     boolean sameTypeSelectionHeld() {
-        return ui.diagnostics.smokeSameTypeSelection() && ui.diagnostics.captureRenderSmokeAction()
-            || ui.tools.commands()
-                .held("sameType")
+        return ui.tools.commands()
+            .held("sameType")
             || ui.tools.commands()
                 .held("sameTypeAdd");
     }
 
     boolean airSelectionHeld() {
-        return ui.diagnostics.smokeAltSelection() && ui.diagnostics.captureRenderSmokeAction() || ui.tools.commands()
+        return ui.tools.commands()
             .held("air");
     }
 
     boolean controlSelectionHeld() {
-        return ui.diagnostics.smokeCtrlSelection() && ui.diagnostics.captureRenderSmokeAction() || isCtrlKeyDown();
+        return isCtrlKeyDown();
     }
 
     boolean rotateCameraControl(int id) {

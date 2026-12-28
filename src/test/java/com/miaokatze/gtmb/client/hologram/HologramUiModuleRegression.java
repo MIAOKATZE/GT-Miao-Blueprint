@@ -155,13 +155,12 @@ public final class HologramUiModuleRegression {
             cells.appendTag(cell);
             data.setTag("cells", cells);
             setUiField(ui.session, "state", new HologramState(data));
-            setUiField(ui.diagnostics, "captureRenderSmokeAction", true);
             ui.preview.selected = 0;
             ui.preview.selection()
                 .click(0, false);
 
             ui.router.activate(10001);
-            NBTTagCompound candidate = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound candidate = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "pin".equals(candidate.getString("op")) && candidate.getInteger("selected") == 0
                     && candidate.getInteger("choiceindex") == 1
@@ -183,7 +182,7 @@ public final class HologramUiModuleRegression {
             options.appendTag(option);
             capability.setTag("options", options);
             ui.config.chooseOption(capability, 0);
-            candidate = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            candidate = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "pin".equals(candidate.getString("op")) && candidate.getInteger("choiceindex") == 0
                     && candidate.hasKey("planRevision", 4)
@@ -194,7 +193,7 @@ public final class HologramUiModuleRegression {
                 "rotateCell", "clearPin", "customPin", "sourcePin", "pin", "hatchFacing", "hatchPreset",
                 "clearHatchPreset" }) {
                 ui.session.send(operation, new NBTTagCompound(), false);
-                NBTTagCompound emitted = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+                NBTTagCompound emitted = HeadlessCommands.last(ui);
                 SimpleAssert.that(
                     operation.equals(emitted.getString("op")) && emitted.hasKey("planRevision", 4)
                         && emitted.getLong("planRevision") == 42,
@@ -205,7 +204,7 @@ public final class HologramUiModuleRegression {
                 reviewed.setLong("planRevision", 41);
                 reviewed.setLong("placementReviewNonce", 7);
                 ui.session.send(operation, reviewed, false);
-                NBTTagCompound emitted = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+                NBTTagCompound emitted = HeadlessCommands.last(ui);
                 SimpleAssert.that(
                     emitted.hasKey("planRevision", 4) && emitted.getLong("planRevision") == 41
                         && emitted.getLong("placementReviewNonce") == 7,
@@ -221,7 +220,7 @@ public final class HologramUiModuleRegression {
                     .size() == 0 && ui.session.state().data.getInteger("scope") == 2,
                 "the real clear-selection control clears local scope without rewriting the last server plan");
             ui.router.activate(50);
-            NBTTagCompound review = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound review = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "scan".equals(review.getString("op")) && ui.session.awaitingScan
                     && review.hasKey("operationPreflight", 1)
@@ -259,7 +258,7 @@ public final class HologramUiModuleRegression {
                 ui.review.confirmation && ui.review.confirmedRevision == 43 && !ui.session.awaitingScan,
                 "the prepared native receipt opens the existing confirmation for its new plan revision");
             ui.review.activateControl(54);
-            NBTTagCompound dismiss = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound dismiss = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "dismissOperationReview".equals(dismiss.getString("op"))
                     && dismiss.getLong("reviewSequence") == review.getLong("uiSequence"),
@@ -268,13 +267,13 @@ public final class HologramUiModuleRegression {
             SimpleAssert
                 .that(!ui.review.confirmation, "duplicate preparation receipts cannot reopen a dismissed review");
             ui.router.activate(50);
-            NBTTagCompound repeated = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound repeated = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "scan".equals(repeated.getString("op")) && repeated.getBoolean("operationPreflight")
                     && repeated.getLong("planRevision") == 43,
                 "construction control 50 requests fresh operation preparation even after a prior full native plan");
             ui.review.dismissConfirmation();
-            dismiss = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            dismiss = HeadlessCommands.last(ui);
             SimpleAssert.eq(
                 repeated.getLong("uiSequence"),
                 dismiss.getLong("reviewSequence"),
@@ -289,7 +288,7 @@ public final class HologramUiModuleRegression {
             SimpleAssert
                 .that(!ui.review.confirmation, "the first late preparation receipt after dismissal stays closed");
             ui.router.activate(50);
-            NBTTagCompound fresh = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound fresh = HeadlessCommands.last(ui);
             prepared = (NBTTagCompound) prepared.copy();
             prepared.setLong("uiSequence", fresh.getLong("uiSequence"));
             next = new HologramState(prepared);
@@ -297,7 +296,7 @@ public final class HologramUiModuleRegression {
             ui.session.pendingSequence(-1);
             ui.review.acknowledgeReview(next);
             ui.review.activateControl(55);
-            NBTTagCompound confirmed = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound confirmed = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "build".equals(confirmed.getString("op")) && confirmed.getLong("planRevision") == 43
                     && confirmed.getLong("placementReviewNonce") == 8,
@@ -317,7 +316,7 @@ public final class HologramUiModuleRegression {
             ui.session.state().data.setBoolean("virtualPlacement", true);
             ui.session.state().data.setBoolean("virtualLocked", true);
             ui.router.activate(50);
-            NBTTagCompound blueprintReview = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound blueprintReview = HeadlessCommands.last(ui);
             SimpleAssert.that(
                 "scan".equals(blueprintReview.getString("op")) && !blueprintReview.hasKey("operationPreflight"),
                 "virtual blueprint review retains its existing scan flow without native-operation preparation");
@@ -429,7 +428,7 @@ public final class HologramUiModuleRegression {
                     "an exact ownerless " + operation
                         + " snapshot failure releases UI/progress and retains the preview");
                 ui.session.send("choosePlacementPreset", null, true);
-                NBTTagCompound retry = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+                NBTTagCompound retry = HeadlessCommands.last(ui);
                 SimpleAssert.that(
                     retry.getLong("uiSequence") > failedSequence
                         && "choosePlacementPreset".equals(retry.getString("op"))
@@ -466,7 +465,6 @@ public final class HologramUiModuleRegression {
         data.setLong("planRevision", 7);
         data.setInteger("job", job);
         setUiField(ui.session, "state", new HologramState(data));
-        setUiField(ui.diagnostics, "captureRenderSmokeAction", true);
         return ui;
     }
 
@@ -732,7 +730,7 @@ public final class HologramUiModuleRegression {
                 NBTTagCompound originalView = ui.preview.backgroundUiState();
                 ui.router.activate(action);
                 SimpleAssert.that(
-                    ui.library.discardReview() && uiField(ui.diagnostics, "capturedRenderSmokeAction") == null,
+                    ui.library.discardReview() && HeadlessCommands.last(ui) == null,
                     "a dirty source waits for explicit confirmation before switching");
                 SimpleAssert.that(
                     ui.session.state() == state && ui.session.sequence() == 0
@@ -762,8 +760,7 @@ public final class HologramUiModuleRegression {
                     HologramLibraryClient.INSTANCE.selected(false),
                     "confirmation retains the clicked identity");
                 SimpleAssert.that(
-                    ui.session.sequence() == 0 && !ui.library.discardReview()
-                        && uiField(ui.diagnostics, "capturedRenderSmokeAction") == null,
+                    ui.session.sequence() == 0 && !ui.library.discardReview() && HeadlessCommands.last(ui) == null,
                     "confirming the private-library switch issues no server draft request");
                 SimpleAssert.that(
                     originalView.equals(ui.preview.backgroundUiState()),
@@ -777,7 +774,7 @@ public final class HologramUiModuleRegression {
             SimpleAssert.that(
                 !clean.library.discardReview() && clean.session.sequence() == 0
                     && "chosen-target".equals(HologramLibraryClient.INSTANCE.selected(false))
-                    && uiField(clean.diagnostics, "capturedRenderSmokeAction") == null,
+                    && HeadlessCommands.last(clean) == null,
                 "a clean row opens the local library without an edit or discard packet");
             SimpleAssert.that(
                 cleanView.equals(clean.preview.backgroundUiState()) && !clean.library.browsePreviewActive(),
@@ -799,7 +796,7 @@ public final class HologramUiModuleRegression {
                 same.router.activate(139);
                 SimpleAssert.that(
                     !same.library.discardReview() && same.session.sequence() == 0
-                        && uiField(same.diagnostics, "capturedRenderSmokeAction") == null
+                        && HeadlessCommands.last(same) == null
                         && same.library.libraryNavigation() == null,
                     "the canonical current item neither reloads nor prompts, through a row or compatibility button");
             }
@@ -833,7 +830,7 @@ public final class HologramUiModuleRegression {
                 "display cannot enable selection shortcuts or geometry edits");
             SimpleAssert.that(
                 browsing.session.state() == editing && browsing.session.sequence() == 0
-                    && uiField(browsing.diagnostics, "capturedRenderSmokeAction") == null
+                    && HeadlessCommands.last(browsing) == null
                     && browsing.preview.selection()
                         .contains(4),
                 "display layer controls and denied edits preserve the authoritative state and original selection");
@@ -847,7 +844,7 @@ public final class HologramUiModuleRegression {
                 cancelled.router.activate(225);
                 SimpleAssert.that(
                     !cancelled.library.discardReview() && cancelled.session.sequence() == 0
-                        && uiField(cancelled.diagnostics, "capturedRenderSmokeAction") == null
+                        && HeadlessCommands.last(cancelled) == null
                         && cancelled.session.state() == draft
                         && draft.data.getBoolean("blueprintDirty")
                         && originalView.equals(cancelled.preview.backgroundUiState())
@@ -875,7 +872,7 @@ public final class HologramUiModuleRegression {
             rejected.router.activate(224);
             SimpleAssert.that(
                 "chosen-target".equals(HologramLibraryClient.INSTANCE.selected(false))
-                    && uiField(rejected.diagnostics, "capturedRenderSmokeAction") == null
+                    && HeadlessCommands.last(rejected) == null
                     && rejected.session.sequence() == 0,
                 "a legacy server-sourced proposal selects its exact target through the local file path");
             libraryCatalogControlsPreservePreview();
@@ -1320,7 +1317,6 @@ public final class HologramUiModuleRegression {
         setUiField(HologramLibraryClient.INSTANCE, "local", rows);
         HologramLibraryClient.INSTANCE.select(false, "original");
         setUiField(ui.session, "state", new HologramState(data));
-        setUiField(ui.diagnostics, "captureRenderSmokeAction", true);
         ui.library.libraryDrawer = true;
         for (int i = 0; i < rows.tagCount(); i++) visibleLibraryRows(ui).put(
             14000 + i,
@@ -1635,7 +1631,6 @@ public final class HologramUiModuleRegression {
             groups = snapshot.data.getCompoundTag("networkBindings")
                 .getTagList("groups", 10);
             setUiField(ui.session, "sequence", 3L);
-            setUiField(ui.diagnostics, "captureRenderSmokeAction", true);
             SimpleAssert.that(
                 !ui.bindings.consumeNativeControl(197) && !ui.bindings.consumeNativeControl(201),
                 "a hidden binding drawer does not intercept another page's reused control ids");
@@ -1664,7 +1659,7 @@ public final class HologramUiModuleRegression {
             ui.canvas.controls()
                 .set(0, new HologramUiCanvas.Control(197, 0, 0, 20, 20, true));
             ui.router.activate(197);
-            NBTTagCompound confirmation = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound confirmation = HeadlessCommands.last(ui);
             SimpleAssert.that(!ui.bindings.networkDrawer, "native confirm closes the actual local drawer");
             SimpleAssert.eq(
                 "closeNetworkBindings",
@@ -1679,9 +1674,9 @@ public final class HologramUiModuleRegression {
             ui.bindings.networkDrawer = true;
             groups.getCompoundTagAt(0)
                 .setBoolean("bound", false);
-            setUiField(ui.diagnostics, "capturedRenderSmokeAction", null);
+            HeadlessCommands.reset(ui);
             ui.router.activate(201);
-            NBTTagCompound cancel = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
+            NBTTagCompound cancel = HeadlessCommands.last(ui);
             SimpleAssert.that(!ui.bindings.networkDrawer, "native cancel201 can leave an incomplete drawer");
             SimpleAssert
                 .eq("closeNetworkBindings", cancel.getString("op"), "native cancel uses the original close operation");
@@ -1851,7 +1846,7 @@ public final class HologramUiModuleRegression {
             java.lang.reflect.Field fields = HologramMuiCanvasScreen.class.getDeclaredField("fields");
             fields.setAccessible(true);
             fields.set(parent, new ArrayList<HologramMuiTextField>());
-            return new HologramUiModules(new HeadlessHost(parent));
+            return new HologramUiModules(new HeadlessHost(parent), new HeadlessCommands());
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("cannot create headless workstation host", failure);
         }

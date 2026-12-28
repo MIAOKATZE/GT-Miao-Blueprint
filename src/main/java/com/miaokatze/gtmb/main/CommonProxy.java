@@ -42,22 +42,12 @@ public class CommonProxy {
             .bus()
             .register(lifecycle);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(lifecycle);
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramSmokeTest", "registerIfEnabled");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramInteractionSmoke", "registerIfEnabled");
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.hologram.HologramCutNativeSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramCutNativeServerProbe", "install");
         engineReady = true;
     }
 
     public void postInit() {
         com.miaokatze.gtmb.compat.BlueprintCompatibility.initialize();
     }
-
-    /** Called after local testlab provider setup; dedicated servers never link client event classes. */
-    public void testLabClientReady() {}
 
     public void serverStopping() {
         try {

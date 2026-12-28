@@ -296,8 +296,6 @@ public final class HologramClient {
         FMLCommonHandler.instance()
             .bus()
             .register(listener);
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramClientSmoke", "install");
     }
 
     private static long lastUseTick = Long.MIN_VALUE;
@@ -1736,7 +1734,6 @@ public final class HologramClient {
         boolean active = screenOpen || libraryFrameActive || hasActiveClientWork(mc);
         if (!active && !progressFrameWasActive) return;
         progressFrameWasActive = active;
-        HologramProgressView.beginFrame();
         if (libraryFrameActive) HologramLibraryClient.INSTANCE.advanceFrame();
         if (screenOpen) {
             HologramScreen workbench = (HologramScreen) mc.currentScreen;

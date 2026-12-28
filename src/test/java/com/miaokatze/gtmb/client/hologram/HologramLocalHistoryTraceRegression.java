@@ -21,10 +21,6 @@ public final class HologramLocalHistoryTraceRegression {
         var draft = new Object();
         var saved = new HologramLocalHistoryTrace("editUndo", 2, 3, 1_000, now::incrementAndGet);
         SimpleAssert.that(
-            HologramGiantHistoryTiming.optional(false, true) == null
-                && HologramGiantHistoryTiming.optional(true, false) == null,
-            "disabled or different profile never arms");
-        SimpleAssert.that(
             !HologramLocalHistoryTrace.isHistory("editCellFlags") && HologramLocalHistoryTrace.isHistory("editRedo"),
             "only the two real history routes");
         SimpleAssert.that(!saved.admit("editRedo", 2, 3, source, source, draft, draft, true), "wrong action");
@@ -71,12 +67,6 @@ public final class HologramLocalHistoryTraceRegression {
             cancelled.snapshot()
                 .get("terminal"),
             "first terminal immutable");
-        SimpleAssert.that(
-            HologramGiantHistoryTiming.actualFrame(source, source, 4, 4, 1, 7, 8)
-                && !HologramGiantHistoryTiming.actualFrame(source, draft, 4, 4, 1, 7, 8)
-                && !HologramGiantHistoryTiming.actualFrame(source, source, 4, 3, 1, 7, 8)
-                && !HologramGiantHistoryTiming.actualFrame(source, source, 4, 4, 1, 9, 8),
-            "no unrelated state, previous serial, or unsynchronized post frame");
         var fast = new HologramLocalHistoryTrace("editRedo", 5, 6, 1_000, now::incrementAndGet);
         SimpleAssert.that(fast.admit("editRedo", 5, 6, source, source, draft, draft, true), "certificate arm");
         for (Stage stage : Stage.values())

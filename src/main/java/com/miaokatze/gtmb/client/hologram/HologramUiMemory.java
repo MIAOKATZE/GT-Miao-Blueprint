@@ -67,8 +67,7 @@ final class HologramUiMemory {
     void rememberUi() {
         if (ui.session.state().session.isEmpty()) return;
         // An old screen closes after a new snapshot's screen is constructed; its tab must not undo the new intent.
-        if (!ui.diagnostics.captureRenderSmokeAction()
-            && (HologramClient.state == null || HologramClient.state.session.equals(ui.session.state().session)))
+        if (HologramClient.state == null || HologramClient.state.session.equals(ui.session.state().session))
             HologramUiMemory.tabMemory.remember(ui.library.blueprintTab);
         HologramUiMemory.UI_MEMORY.put(
             ui.session.state().session,
