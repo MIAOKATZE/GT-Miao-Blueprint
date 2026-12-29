@@ -593,11 +593,42 @@ final class HologramConstructionJournal {
         return marker;
     }
 
-    /** Explicit OP4 adjudication. No replay of unknown external calls; inventory must still match the frozen state. */
     private static int untouchedSlot(NBTTagCompound journal) {
         return journal.hasKey("untouchedProjectorSlot", 3) ? journal.getInteger("untouchedProjectorSlot") : -1;
     }
 
+    // A single-cell receipt has no durable post-placement identity. Never remove a later occupant.
+    private static boolean originalCell(World world, NBTTagCompound journal) {
+        if (!journal.hasKey("x", 3) || !journal.hasKey("y", 3) || !journal.hasKey("z", 3)
+            || !journal.hasKey("meta", 3)) return false;
+        int x = journal.getInteger("x"), y = journal.getInteger("y"), z = journal.getInteger("z");
+        if (!journal.getString("block")
+            .equals(Block.blockRegistry.getNameForObject(world.getBlock(x, y, z)))
+            || world.getBlockMetadata(x, y, z) != journal.getInteger("meta")) return false;
+        TileEntity tile = world.getTileEntity(x, y, z);
+        if (tile == null) return !journal.hasKey("tile");
+        if (!journal.hasKey("tile", 10)) return false;
+        try {
+            return journal.getCompoundTag("tile")
+                .equals(HologramNativeCapture.capture(tile)) && world.getTileEntity(x, y, z) == tile;
+        } catch (IOException unavailable) {
+            return false;
+        }
+    }
+
+    /** Keep the exact receipt bound to the transaction until the settlement marker is durable. */
+    static void beginSettlement(EntityPlayer player, NBTTagCompound journal) {
+        if (owner(player).getTag(KEY) != journal) throw new IllegalStateException("施工凭据已变更，请重新核对凭据编号。");
+        NBTTagCompound settlement = (NBTTagCompound) journal.copy();
+        settlement.setTag("settlementPayment", settlement.getCompoundTag("payment"));
+        settlement.setBoolean("settlementStarted", true);
+        persist(player, settlement);
+        journal.setTag("settlementPayment", settlement.getCompoundTag("settlementPayment"));
+        journal.setBoolean("settlementStarted", true);
+        journal.setLong("revision", settlement.getLong("revision"));
+    }
+
+    /** Explicit OP4 adjudication. No replay of unknown external calls; inventory must still match the frozen state. */
     static String resolve(EntityPlayerMP player, String id, String action) {
         boolean pending = pending(player);
         NBTTagCompound journal = owner(player).getCompoundTag(KEY);
@@ -621,47 +652,40 @@ final class HologramConstructionJournal {
         if (!"rollback".equals(action)) throw new IllegalStateException("核定操作仅支持 accept / rollback");
         if (journal.getBoolean("nativeMultiCell"))
             throw new IllegalStateException("原生多格操作需人工核对 nativeSnapshots；禁止仅恢复主格后退款，核定现场后使用 accept");
-        if (journal.hasKey("operation") || journal.getBoolean("settlementStarted")
-            || journal.getBoolean("commitStarted"))
+        if (journal.getBoolean("settlementStarted"))
+            throw new IllegalStateException("这笔施工已开始退款，请核对返还记录后用 accept 结案。");
+        if (journal.hasKey("operation") || journal.getBoolean("commitStarted"))
             throw new IllegalStateException("原生结果未知或补偿已开始，禁止重放；先核对 operation 并使用 extraction 核定实际量，或人工处理后 accept");
         if (player.worldObj.provider.dimensionId != journal.getInteger("dimension")
             || !player.worldObj.blockExists(journal.getInteger("x"), journal.getInteger("y"), journal.getInteger("z")))
             throw new IllegalStateException("请进入凭据原维度并加载原区块");
+        if (!originalCell(player.worldObj, journal))
+            throw new IllegalStateException("无法确认现场已恢复，请先核对并恢复原状再 rollback，或用 accept 保留现场且不退款。");
         int untouchedSlot = untouchedSlot(journal);
+        boolean sparse = journal.getBoolean("sparseLocal");
         HologramMaterials.Transaction transaction = HologramMaterials.Transaction.resume(player, journal);
-        if (journal.getBoolean("sparseLocal") ? !transaction.localInventoryCurrent()
+        if (sparse ? !transaction.localInventoryCurrent()
             : !inventory(player.inventory.mainInventory, untouchedSlot).equals(journal.getTagList("heldInventory", 10)))
             throw new IllegalStateException("库存已变化；请恢复暂停时完整库存后再核定，禁止覆盖当前物品");
-        Object block = Block.blockRegistry.getObject(journal.getString("block"));
-        if (!(block instanceof Block)) throw new IllegalStateException("原方块注册已不存在，保留凭据");
-        HologramRecovery.restore(
-            player.worldObj,
-            journal.getInteger("x"),
-            journal.getInteger("y"),
-            journal.getInteger("z"),
-            (Block) block,
-            journal.getInteger("meta"),
-            journal.hasKey("tile", 10) ? journal.getCompoundTag("tile") : null);
-        journal.setTag(
-            "settlementPayment",
-            journal.getCompoundTag("payment")
-                .copy());
-        journal.setBoolean("settlementStarted", true);
-        persist(player, journal);
-        if (journal.getBoolean("sparseLocal")) {
-            journal.setString("resolution", "rollback-confirmed-world-and-payment");
+        ItemStack[] before = sparse ? null : inventory(journal.getTagList("beforeInventory", 10));
+        if (!sparse && before.length != player.inventory.mainInventory.length)
+            throw new IllegalStateException("库存长度不匹配");
+        if (!identified(player, journal) || !interrupted(journal)
+            || originalScopedReceipt(player, journal) != ScopedReceipt.VERIFIED)
+            throw new IllegalStateException("施工凭据与存档不符，请核对原存档中的凭据后重试。");
+
+        beginSettlement(player, journal);
+        journal.setString("resolution", "rollback-confirmed-world-and-payment");
+        if (sparse) {
             transaction.rollbackAction();
         } else {
             transaction.rollbackExternal();
-            ItemStack[] before = inventory(journal.getTagList("beforeInventory", 10));
-            if (before.length != player.inventory.mainInventory.length) throw new IllegalStateException("库存长度不匹配");
             for (int i = 0; i < before.length; i++)
                 if (i != untouchedSlot) player.inventory.mainInventory[i] = before[i];
             transaction.afterInventoryRestore();
+            player.inventory.markDirty();
+            clear(player);
         }
-        player.inventory.markDirty();
-        journal.setString("resolution", "rollback-confirmed-world-and-payment");
-        clear(player);
-        return "原世界已恢复，确定付款已补偿；未交付余量保留既有恢复队列";
+        return "已按施工凭据退款，未交付的材料将继续排队返还。";
     }
 }

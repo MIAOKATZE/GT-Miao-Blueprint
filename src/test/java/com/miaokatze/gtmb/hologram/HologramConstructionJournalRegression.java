@@ -556,10 +556,114 @@ public final class HologramConstructionJournalRegression {
         HologramNativeSavedWorldRegression.withOfflineRegistries(() -> {
             try {
                 nativeProviderCoverageInitialized();
+                manualRollback();
             } catch (Exception failure) {
                 throw new AssertionError("Native provider fixture", failure);
             }
         });
+    }
+
+    private static void manualRollback() throws Exception {
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
+        try (var f = new HologramNativeSavedWorldRegression.Fixture((sun.misc.Unsafe) field.get(null), 5)) {
+            f.login();
+            f.world.armWithTiles();
+            var player = f.player;
+            String id = interruptedPayment(f);
+            Path file = HologramConstructionJournal.STORAGE_ROOT.get()
+                .resolve("gtmb-construction-recovery")
+                .resolve(player.getUniqueID() + ".nbt");
+            byte[] original = Files.readAllBytes(file);
+            var changed = HologramSnapshotCodec.decode(original);
+            changed.setLong("revision", changed.getLong("revision") + 1);
+            Files.write(file, HologramSnapshotCodec.compress(changed));
+            failure(() -> HologramConstructionJournal.resolve(player, id, "rollback"));
+            require(
+                f.stock() == 4 && f.world.writes()
+                    .isEmpty(),
+                "newer disk evidence blocks all rollback effects");
+            changed.setLong("revision", changed.getLong("revision") - 1);
+            changed.setBoolean("settlementStarted", true);
+            Files.write(file, HologramSnapshotCodec.compress(changed));
+            failure(() -> HologramConstructionJournal.resolve(player, id, "rollback"));
+            Files.delete(file);
+            Files.createDirectory(file);
+            failure(() -> HologramConstructionJournal.resolve(player, id, "rollback"));
+            require(
+                f.stock() == 4 && f.world.writes()
+                    .isEmpty(),
+                "conflicting or unavailable storage blocks all rollback effects");
+            Files.delete(file);
+            Files.write(file, original);
+            HologramConstructionJournal.reload(player);
+
+            f.world.setBlock(1, 64, 1, Blocks.chest, 2, 3);
+            var chest = (net.minecraft.tileentity.TileEntityChest) f.world.getTileEntity(1, 64, 1);
+            var stack = new ItemStack(Items.apple, 3);
+            chest.setInventorySlotContents(0, stack);
+            failure(() -> HologramConstructionJournal.resolve(player, id, "rollback"));
+            require(java.util.Arrays.equals(original, Files.readAllBytes(file)), "replacement keeps disk evidence");
+            HologramConstructionJournal.resolve(player, id, "accept");
+            require(f.stock() == 4 && f.world.getTileEntity(1, 64, 1) == chest, "accept keeps deductions and chest");
+
+            String next = interruptedPayment(f);
+            stack.stackSize++;
+            failure(() -> HologramConstructionJournal.resolve(player, next, "rollback"));
+            require(f.stock() == 3 && chest.getStackInSlot(0).stackSize == 4, "changed chest blocks refund");
+            stack.stackSize--;
+            HologramConstructionJournal.resolve(player, next, "rollback");
+            HologramConstructionJournal.reload(player);
+            failure(() -> HologramConstructionJournal.resolve(player, next, "rollback"));
+            require(
+                f.stock() == 4 && f.world.getTileEntity(1, 64, 1) == chest
+                    && f.world.writes()
+                        .size() == 1,
+                "matching original permits one refund without recreating the tile");
+
+            var legacy = HologramConstructionJournal
+                .begin(player, 2, 64, 1, Blocks.air, 0, null, HologramMaterialAccess.copyInventory(player, 0), 0);
+            String legacyId = legacy.getString("id");
+            var payment = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), 0)
+                .begin()
+                .journal(legacy);
+            require(payment.takeOne(new ItemStack(Blocks.stone), false), "legacy payment");
+            payment.requested("item", nativeItemReceipt(1));
+            HologramMaterials.Transaction.adjudicateExtraction(legacy, 0);
+            HologramConstructionJournal.persist(player, legacy);
+            HologramConstructionJournal.reload(player);
+            player.inventory.mainInventory[1].stackSize--;
+            failure(() -> HologramConstructionJournal.resolve(player, legacyId, "rollback"));
+            player.inventory.mainInventory[1].stackSize++;
+            HologramConstructionJournal.resolve(player, legacyId, "rollback");
+            HologramConstructionJournal.reload(player);
+            failure(() -> HologramConstructionJournal.resolve(player, legacyId, "rollback"));
+            require(
+                f.stock() == 4 && f.world.writes()
+                    .size() == 1,
+                "adjudicated legacy payment refunds once");
+        }
+    }
+
+    private static String interruptedPayment(HologramNativeSavedWorldRegression.Fixture f) throws Exception {
+        var player = f.player;
+        var tile = f.world.getTileEntity(1, 64, 1);
+        var journal = HologramConstructionJournal.beginAction(
+            player,
+            1,
+            64,
+            1,
+            f.world.getBlock(1, 64, 1),
+            f.world.getBlockMetadata(1, 64, 1),
+            tile == null ? null : HologramNativeCapture.capture(tile),
+            0);
+        var payment = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), 0).begin();
+        payment.scopedJournal(journal);
+        payment.requestedInventory(1);
+        payment.acknowledged();
+        require(payment.takeOne(new ItemStack(Blocks.stone), false), "known single material deduction");
+        payment.beforeWorldMutation();
+        HologramConstructionJournal.reload(player);
+        return journal.getString("id");
     }
 
     private static void nativeProviderCoverageInitialized() throws Exception {
@@ -707,6 +811,7 @@ public final class HologramConstructionJournalRegression {
         failure(unresolved::rollbackExternal);
         HologramConstructionJournal.resolve(f.player, journal.getString("id"), "accept");
         throwAfterExtracting[0] = false;
+        interruptedRefund(f, context, second, apple);
         settings.containers = false;
         require(
             context.count(apple, 20) == 0 && context.count(new ItemStack(Blocks.stone), 20) == 0,
@@ -715,6 +820,61 @@ public final class HologramConstructionJournalRegression {
         require(
             context.mainCount(new ItemStack(Items.stick), 20) == 0,
             "a disabled native main provider cannot be bypassed by the explicit main mask");
+    }
+
+    private static void interruptedRefund(HologramRecoveryDeliveryRegression.Fixture f,
+        HologramMaterials.Context context, net.minecraft.inventory.InventoryBasic source, ItemStack apple)
+        throws Exception {
+        // Stop after a direct provider refund reached the queue, before the journal could be cleared.
+        long pending = f.pending();
+        var interrupted = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
+        var refund = context.begin();
+        refund.scopedJournal(interrupted);
+        require(refund.takeOne(apple, false) && source.getStackInSlot(0).stackSize == 2, "one external debit");
+        refund.beforeWorldMutation();
+        Path file = HologramConstructionJournal.STORAGE_ROOT.get()
+            .resolve("gtmb-construction-recovery")
+            .resolve(f.player.getUniqueID() + ".nbt");
+        byte[] active = Files.readAllBytes(file);
+        Files.delete(file);
+        Files.createDirectory(file);
+        failure(refund::rollbackAction);
+        require(
+            f.pending() == pending && interrupted.equals(HologramSnapshotCodec.decode(active)),
+            "failed settlement publication leaves the debit and receipt intact");
+        Files.delete(file);
+        Files.write(file, active);
+        refund.guard(() -> f.pending() == pending);
+        failure(refund::rollbackAction);
+        require(f.pending() == pending + 1, "first refund delivered before interruption");
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
+        var world = HologramPlacementFixtureWorld.create((sun.misc.Unsafe) field.get(null));
+        world.armWithTiles();
+        f.player.worldObj = world;
+        try {
+            HologramConstructionJournal.reload(f.player);
+            String id = interrupted.getString("id");
+            var saved = HologramConstructionJournal.owner(f.player)
+                .getCompoundTag(HologramConstructionJournal.KEY);
+            require(
+                saved.getBoolean("settlementStarted") && saved.getCompoundTag("settlementPayment")
+                    .getTagList("containerItems", 10)
+                    .tagCount() == 1,
+                "the actual debit was frozen for settlement before the interruption");
+            try {
+                HologramConstructionJournal.resolve(f.player, id, "rollback");
+                throw new AssertionError("the same external debit was refunded twice");
+            } catch (IllegalStateException blocked) {
+                require(
+                    blocked.getMessage()
+                        .contains("已开始退款"),
+                    "rejected because settlement had started");
+            }
+            HologramConstructionJournal.resolve(f.player, id, "accept");
+            require(f.pending() == pending + 1, "restart cannot refund the same external debit again");
+        } finally {
+            f.player.worldObj = f.world;
+        }
     }
 
     private static void containerFenceCoverage(Path root) throws Exception {

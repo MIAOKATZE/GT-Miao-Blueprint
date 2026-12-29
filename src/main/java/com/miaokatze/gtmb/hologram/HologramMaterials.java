@@ -2625,6 +2625,11 @@ public final class HologramMaterials {
             if (uncertain()) throw new IllegalStateException("Cannot refund unresolved extraction");
             if (!localInventoryCurrent())
                 throw new IllegalStateException("Action material slots changed; retain recovery evidence");
+            if (journal != null && journal.getBoolean("durable") && !journal.getBoolean("settlementStarted")
+                && (!localSlots.isEmpty() || energyTaken.signum() > 0 || external != null && !external.empty())) {
+                snapshot();
+                HologramConstructionJournal.beginSettlement(context.player, journal);
+            }
             if (sparseLocal) {
                 for (Map.Entry<Integer, LocalSlot> entry : localSlots.entrySet()) {
                     ItemStack original = entry.getValue().before;
