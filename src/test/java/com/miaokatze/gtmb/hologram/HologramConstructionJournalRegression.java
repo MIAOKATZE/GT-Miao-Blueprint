@@ -557,10 +557,62 @@ public final class HologramConstructionJournalRegression {
             try {
                 nativeProviderCoverageInitialized();
                 manualRollback();
+                unreadableDelivery(false);
+                unreadableDelivery(true);
             } catch (Exception failure) {
                 throw new AssertionError("Native provider fixture", failure);
             }
         });
+    }
+
+    private static void unreadableDelivery(boolean explicitRetry) throws Exception {
+        long previousTick = HologramWorkBudget.serverTickSerial();
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
+        try (var f = new HologramNativeSavedWorldRegression.Fixture((sun.misc.Unsafe) field.get(null), 5)) {
+            var player = f.player;
+            TestSupport.set(net.minecraft.world.World.class, f.world, "playerEntities", Collections.singletonList(player));
+            f.login();
+            var journal = HologramConstructionJournal.beginAction(player, 1, 64, 1, Blocks.air, 0, null, 0);
+            HologramConstructionJournal.persist(player, journal);
+            HologramConstructionJournal.clear(player);
+            Path file = HologramConstructionJournal.STORAGE_ROOT.get()
+                .resolve("gtmb-construction-recovery")
+                .resolve(player.getUniqueID() + ".nbt");
+            byte[] settled = Files.readAllBytes(file);
+            Files.write(file, new byte[] { 1, 2, 3 });
+            HologramConstructionJournal.reload(player);
+            HologramDemolition.recoveryContext(player, 0, 0)
+                .recoverWorldAtPlayer(Collections.singletonList(new ItemStack(Blocks.stone, 2)), 0);
+            HologramDemolition.resumeRecovery(player);
+            var owner = HologramConstructionJournal.owner(player);
+            int failures = 0;
+            for (int tick = 0; tick < 200; tick++) {
+                if (tick == 10) {
+                    require(failures == 1 && f.stock() == 5, "bad receipt must not be reread on every tick");
+                    if (explicitRetry) {
+                        Files.delete(file);
+                        require(HologramConstructionJournal.pending(player), "missing replacement is not clearance");
+                    }
+                    Files.write(file, settled);
+                    if (explicitRetry) require(!HologramConstructionJournal.pending(player), "explicit retry reads now");
+                }
+                var before = owner.getTag(HologramConstructionJournal.KEY);
+                HologramWorkBudget.startServerTick();
+                try {
+                    HologramDemolition.tick();
+                } finally {
+                    HologramWorkBudget.endServerTick();
+                }
+                // A failed read installs a fresh blocker. Count replacements without production instrumentation.
+                if (before != owner.getTag(HologramConstructionJournal.KEY) && owner.hasKey(HologramConstructionJournal.KEY))
+                    failures++;
+                if (explicitRetry && tick == 15) require(f.stock() == 7, "manual confirmation bypasses backoff");
+            }
+            require(f.stock() == 7 && !HologramMaterials.Context.pendingWorldRecovery(player), "repair delivers once");
+        } finally {
+            // A nonzero tick enables per-tick controller caching in otherwise unticked fixtures.
+            TestSupport.set(HologramWorkBudget.class, null, "serverTickSerial", previousTick);
+        }
     }
 
     private static void manualRollback() throws Exception {

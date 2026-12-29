@@ -43,6 +43,7 @@ public final class HologramDemolition {
     private static final Map<UUID, Delivery> DELIVERIES = new LinkedHashMap<>();
     private static final ThreadLocal<DropScope> CAPTURE = new ThreadLocal<>();
     private static final ThreadLocal<ToolScope> TOOL = new ThreadLocal<>();
+    private static final int UNREADABLE_RETRY_TICKS = 100;
     private static int nextDelivery;
 
     private HologramDemolition() {}
@@ -147,6 +148,7 @@ public final class HologramDemolition {
         if (DELIVERIES.isEmpty()) return;
         List<Delivery> round = new ArrayList<>(DELIVERIES.values());
         int start = Math.floorMod(nextDelivery, round.size()), visited = 0;
+        long tick = HologramWorkBudget.serverTickSerial();
         long deadline = System.nanoTime() + 5_000_000L;
         while (visited < round.size() && (visited == 0 || System.nanoTime() < deadline)) {
             Delivery delivery = round.get((start + visited++) % round.size());
@@ -160,7 +162,12 @@ public final class HologramDemolition {
                 resumeRecovery(player);
                 continue;
             }
-            if (HologramWorkspace.legacyConstructionRefusal(player) != null) continue;
+            // Throttle only automatic reads of bad evidence. An explicit recovery can unblock the next tick.
+            if (tick < delivery.retryAt && HologramConstructionJournal.unreadable(player)) continue;
+            if (HologramWorkspace.legacyConstructionRefusal(player) != null) {
+                if (HologramConstructionJournal.unreadable(player)) delivery.retryAt = tick + UNREADABLE_RETRY_TICKS;
+                continue;
+            }
             try {
                 // Background recovery visits every original receipt policy independently of a finished job's filter.
                 if (delivery.materials == null)
@@ -182,6 +189,7 @@ public final class HologramDemolition {
         final EntityPlayerMP player;
         final World world;
         HologramMaterials.Context materials;
+        long retryAt;
 
         Delivery(EntityPlayerMP player, World world) {
             this.player = player;

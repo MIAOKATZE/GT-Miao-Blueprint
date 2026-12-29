@@ -134,9 +134,8 @@ final class HologramWorkspace {
     }
 
     static String legacyGateRefusal(UUID actor) {
-        for (var player : ACTION_ENDPOINTS.values())
-            if (player.actor.equals(actor) && HologramConstructionJobs.active(player.player)) return "已有施工任务，未开始新操作";
-        return null;
+        ActionEndpoint endpoint = ACTION_ENDPOINTS.get(actor);
+        return endpoint != null && HologramConstructionJobs.active(endpoint.player) ? "已有施工任务，未开始新操作" : null;
     }
 
     static String legacyConstructionRefusal(EntityPlayerMP player) {

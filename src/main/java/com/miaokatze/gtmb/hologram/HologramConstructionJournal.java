@@ -77,6 +77,11 @@ final class HologramConstructionJournal {
         return created;
     }
 
+    static boolean unreadable(EntityPlayer player) {
+        return owner(player).getTag(KEY) instanceof NBTTagCompound journal
+            && "unreadable".equals(journal.getString("phase"));
+    }
+
     static boolean pending(EntityPlayer player) {
         if (!LOADED.contains(player)) {
             NBTTagCompound attached = owner(player).getCompoundTag(KEY);
@@ -99,6 +104,9 @@ final class HologramConstructionJournal {
                     else owner(player).setTag(KEY, saved);
                 } else if (attached.hasKey(SCOPED_UNCERTAINTY, 8) && retired(player, file, attached)) {
                     owner(player).removeTag(KEY);
+                } else if (unreadable(player)) {
+                    // A gap during manual replacement is neither clearance nor a completed load.
+                    return true;
                 }
                 LOADED.add(player);
             } catch (IOException | RuntimeException failure) {
