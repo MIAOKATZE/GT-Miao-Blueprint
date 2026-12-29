@@ -26,11 +26,11 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **源码版本** | [`v1.0.48`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.48) |
+| **源码版本** | [`v1.0.49`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.49) |
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**，2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **运行环境** | 客户端与服务端 |
-| **必需前置** | **[MIAOKATZE Core 1.0.35+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **必需前置** | **[MIAOKATZE Core 1.0.36+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
 | **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪）、**BetterQuesting**（34 项任务） |
 
 ---
