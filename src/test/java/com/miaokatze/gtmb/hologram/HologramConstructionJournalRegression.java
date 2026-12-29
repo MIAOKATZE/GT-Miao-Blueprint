@@ -367,7 +367,8 @@ public final class HologramConstructionJournalRegression {
         Path file = root.resolve("gtmb-construction-recovery")
             .resolve(f.player.getUniqueID() + ".nbt");
         HologramConstructionJournal.compactSettled(f.player);
-        var compact = HologramSnapshotCodec.decode(Files.readAllBytes(file));
+        byte[] legacy = Files.readAllBytes(file);
+        var compact = HologramSnapshotCodec.decode(legacy);
         require(
             "settled".equals(compact.getString("phase")) && compact.getString("id")
                 .equals(old.getString("id"))
@@ -376,6 +377,37 @@ public final class HologramConstructionJournalRegression {
                 && !compact.hasKey("tile")
                 && !compact.hasKey("localSlots"),
             "legacy terminal compaction preserves its revision and guard");
+
+        var future = (NBTTagCompound) compact.copy();
+        future.setInteger("version", 99);
+        var mistyped = (NBTTagCompound) compact.copy();
+        mistyped.setLong("version", (1L << 32) + 1); // getInteger alone narrows this to version 1.
+        var intRevision = (NBTTagCompound) compact.copy();
+        intRevision.setInteger("revision", 1);
+        var intDurable = (NBTTagCompound) compact.copy();
+        intDurable.setInteger("durable", 1);
+        for (var invalid : new NBTTagCompound[] { future, mistyped, intRevision, intDurable }) {
+            HologramConstructionJournal.reload(f.player);
+            var next = HologramConstructionJournal.beginAction(f.player, 2, 64, 1, Blocks.air, 0, null, 0);
+
+            // The slot changed between admission and the first publication.
+            byte[] unknown = HologramSnapshotCodec.compress(invalid);
+            Files.write(file, unknown);
+            failure(() -> HologramConstructionJournal.persist(f.player, next));
+            require(!next.getBoolean("durable") && next.getLong("revision") == 0, "refused write stays unpublished");
+
+            HologramConstructionJournal.compactSettled(f.player);
+            HologramConstructionJournal.reload(f.player);
+            require(HologramConstructionJournal.pending(f.player), "unknown settled receipt blocks admission");
+            failure(() -> HologramConstructionJournal.beginAction(f.player, 2, 64, 1, Blocks.air, 0, null, 0));
+            require(java.util.Arrays.equals(unknown, Files.readAllBytes(file)), "unknown receipt bytes preserved");
+            Files.write(file, legacy);
+        }
+        HologramConstructionJournal.reload(f.player);
+        var retry = HologramConstructionJournal.beginAction(f.player, 2, 64, 1, Blocks.air, 0, null, 0);
+        HologramConstructionJournal.persist(f.player, retry);
+        require(retry.getLong("revision") == 1, "known settled receipt allows a different construction");
+        HologramConstructionJournal.clear(f.player);
     }
 
     private static void expectPreparedRefusal(HologramRecoveryDeliveryRegression.Fixture f, boolean valid,

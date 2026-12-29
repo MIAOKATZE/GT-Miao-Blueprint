@@ -84,10 +84,7 @@ final class HologramConstructionJournal {
                 Path file = path(player, player.worldObj, false);
                 NBTTagCompound saved = read(file);
                 if (saved != null) {
-                    if (!player.getUniqueID()
-                        .toString()
-                        .equals(saved.getString("player")))
-                        throw new IOException("Construction recovery owner mismatch");
+                    if (!identified(player, saved)) throw new IOException("Invalid construction recovery identity");
                     // A different save root cannot erase or replace this player's exact scoped evidence.
                     if (attached.hasKey(SCOPED_UNCERTAINTY, 8)
                         && (attached.getBoolean(SCOPED_PUBLICATION_FAILED) || !saved.hasKey(SCOPED_UNCERTAINTY, 8)
@@ -198,8 +195,11 @@ final class HologramConstructionJournal {
     }
 
     private static boolean identified(EntityPlayer player, NBTTagCompound journal) {
-        return journal.getInteger("version") == 1 && journal.hasKey("dimension", 3)
+        return journal.hasKey("version", 3) && journal.getInteger("version") == 1
+            && journal.hasKey("dimension", 3)
+            && journal.hasKey("durable", 1)
             && journal.getBoolean("durable")
+            && journal.hasKey("revision", 4)
             && journal.getLong("revision") > 0
             && player.getUniqueID()
                 .toString()
@@ -309,14 +309,11 @@ final class HologramConstructionJournal {
                     publicationCacheHits++;
                 } else {
                     NBTTagCompound current = HologramSnapshotCodec.decode(currentBytes);
-                    if (!player.getUniqueID()
-                        .toString()
-                        .equals(current.getString("player"))
-                        || (!journal.getString("id")
-                            .equals(current.getString("id")) && !"settled".equals(current.getString("phase")))
-                        || (journal.getString("id")
-                            .equals(current.getString("id"))
-                            && journal.getLong("revision") != current.getLong("revision")))
+                    boolean sameId = journal.getString("id")
+                        .equals(current.getString("id"));
+                    boolean reusable = sameId ? journal.getLong("revision") == current.getLong("revision")
+                        : "settled".equals(current.getString("phase"));
+                    if (!identified(player, current) || !reusable)
                         throw new IOException(
                             "Construction recovery identity/revision conflict; no evidence overwritten");
                 }
