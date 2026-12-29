@@ -31,7 +31,9 @@ import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.event.world.BlockEvent;
 
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -43,6 +45,8 @@ import com.miaokatze.gtmb.client.hologram.HologramEbfCoilClientWireCheck;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.mojang.authlib.GameProfile;
 
+import cpw.mods.fml.common.eventhandler.Event;
+import cpw.mods.fml.common.eventhandler.EventBus;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.HeatingCoilLevel;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
@@ -63,6 +67,7 @@ final class HologramNativeAdmissionRegression {
             nativeOutputContract();
             failedPlacementRollsBack();
             unknownAndDisplayOnly();
+            for (var result : LampRollback.values()) cancelledLamp(result);
         } catch (ReflectiveOperationException | IOException failure) {
             throw new AssertionError("native construction declaration admission", failure);
         }
@@ -582,6 +587,94 @@ final class HologramNativeAdmissionRegression {
         SimpleAssert.that(world.isAirBlock(0, 64, 0), "failed native item placement restores the original air");
         SimpleAssert.eq(2, world.writes, "the transaction performs a real placement and a rollback");
         SimpleAssert.eq(2, session.player.inventory.mainInventory[1].stackSize, "rollback returns the paid material");
+    }
+
+    private enum LampRollback {
+        INTACT,
+        REPLACED,
+        NEIGHBOR_CHANGED
+    }
+
+    private static void cancelledLamp(LampRollback result) throws ReflectiveOperationException, IOException {
+        boolean neighbor = result == LampRollback.NEIGHBOR_CHANGED;
+        boolean replaced = result == LampRollback.REPLACED;
+        var unsafe = unsafe();
+        try (var fixture = new HologramNativeSavedWorldRegression.Fixture(unsafe, 0)) {
+            var player = fixture.player;
+            var world = fixture.world;
+            var session = new HologramSession(player, 0, 64, 0, false, 2);
+            session.materialSettings.containers = session.materialSettings.me = false;
+            session.materialContext = new HologramMaterials.Context(player, session.materialSettings, 0);
+            var lamp = new ItemStack(Blocks.redstone_lamp);
+            player.inventory.mainInventory[1] = lamp.copy();
+            var cell = new HologramNativeTargetPlan.Cell(0, 0, 0, Blocks.redstone_lamp, 0, lamp, -1, null, null, null,
+                null, false);
+            var target = HologramNativeConstruction.projection(cell);
+            world.seed(1, 64, 0, Blocks.wool, 3);
+            world.arm();
+            world.afterNextBlockWrite = () -> {
+                // Power changes the just-placed lamp in the same Forge capture.
+                world.setBlock(0, 64, 0, Blocks.lit_redstone_lamp, 0, 2);
+                if (neighbor) world.setBlock(1, 64, 0, Blocks.dirt, 0, 2);
+            };
+            var bus = MinecraftForge.class.getDeclaredField("EVENT_BUS");
+            var base = unsafe.staticFieldBase(bus);
+            long offset = unsafe.staticFieldOffset(bus);
+            var prior = MinecraftForge.EVENT_BUS;
+            var veto = new EventBus() {
+
+                boolean cancelled;
+
+                @Override
+                public boolean post(Event event) {
+                    if (!(event instanceof BlockEvent.MultiPlaceEvent place) || place.player != player)
+                        return prior.post(event);
+                    var snapshots = place.getReplacedBlockSnapshots();
+                    SimpleAssert.eq(neighbor ? 3 : 2, snapshots.size(), "all native writes reach protection");
+                    SimpleAssert.eq(Blocks.air, snapshots.get(0)
+                        .getReplacedBlock(), "original air");
+                    SimpleAssert.eq(Blocks.redstone_lamp, snapshots.get(1)
+                        .getReplacedBlock(), "intermediate lamp");
+                    SimpleAssert.eq(Blocks.lit_redstone_lamp, place.placedBlock, "powered lamp before veto");
+                    world.afterNextBlockWrite = () -> {
+                        if (neighbor) {
+                            SimpleAssert.eq(3, world.getBlockMetadata(1, 64, 0), "neighbor restored first");
+                            // A later restore callback invalidates a previously restored cell.
+                            world.afterNextBlockWrite = () -> world.setBlockMetadataWithNotify(1, 64, 0, 4, 2);
+                        } else {
+                            SimpleAssert.eq(Blocks.redstone_lamp, world.getBlock(0, 64, 0), "restore unlit lamp first");
+                            if (replaced) world.afterNextBlockWrite = () -> world.setBlock(0, 64, 0, Blocks.stone, 0, 2);
+                        }
+                    };
+                    try {
+                        // The headless bootstrap has no FML cancelability transformer.
+                        TestSupport.set(event, "isCanceled", true);
+                    } catch (ReflectiveOperationException failure) {
+                        throw new AssertionError(failure);
+                    }
+                    cancelled = event.isCanceled();
+                    return cancelled;
+                }
+            };
+            unsafe.putObjectVolatile(base, offset, veto);
+            try {
+                var outcome = HologramNativeConstruction.place(session, target, 0, 64, 0, () -> true);
+                SimpleAssert.eq(HologramNativeConstruction.Outcome.FAILED, outcome, "veto rejects placement");
+                SimpleAssert.that(veto.cancelled, "multi-place veto ran: " + session.status);
+                SimpleAssert.eq(neighbor ? 6 : replaced ? 5 : 4, world.writes()
+                    .size(), "every snapshot is restored");
+                SimpleAssert.eq(replaced ? Blocks.stone : Blocks.air, world.getBlock(0, 64, 0), "final lamp cell");
+                SimpleAssert.eq(Blocks.wool, world.getBlock(1, 64, 0), "neighbor block remains intact");
+                SimpleAssert.eq(neighbor ? 4 : 3, world.getBlockMetadata(1, 64, 0), "neighbor final metadata");
+                boolean mismatch = result != LampRollback.INTACT;
+                SimpleAssert.eq(mismatch, session.stopTick, "suspend only on a real mismatch: " + session.status);
+                SimpleAssert.eq(mismatch, HologramConstructionJournal.pending(player), "retain only failed rollback");
+                SimpleAssert.eq(1, fixture.stock(), "no lamp consumed after veto");
+            } finally {
+                unsafe.putObjectVolatile(base, offset, prior);
+                HologramConstructionJournal.clear(player);
+            }
+        }
     }
 
     private static HologramCapture.Cell use(HologramSession session, IStructureElement<?> element, ItemStack target) {

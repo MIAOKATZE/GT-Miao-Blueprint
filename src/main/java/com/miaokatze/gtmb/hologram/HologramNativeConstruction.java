@@ -24,6 +24,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.world.BlockEvent;
 
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -34,6 +35,7 @@ import com.gtnewhorizon.structurelib.structure.ICustomBlockSetting;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 /** One prepared target and one paid native placement, shared by structures and saved blueprints. */
 final class HologramNativeConstruction {
@@ -1113,9 +1115,13 @@ final class HologramNativeConstruction {
         } finally {
             world.restoringBlockSnapshots = false;
         }
-        for (var snapshot : snapshots)
+        // Forge can capture several writes to one cell. Only its first snapshot predates the placement.
+        var verified = snapshots.size() > 1 ? new LongOpenHashSet(snapshots.size()) : null;
+        for (var snapshot : snapshots) {
+            if (verified != null && !verified.add(CoordinatePacker.pack(snapshot.x, snapshot.y, snapshot.z))) continue;
             if (world.getBlock(snapshot.x, snapshot.y, snapshot.z) != snapshot.getReplacedBlock()
                 || world.getBlockMetadata(snapshot.x, snapshot.y, snapshot.z) != snapshot.meta)
                 throw new IllegalStateException("原生世界回退后状态不符。");
+        }
     }
 }
