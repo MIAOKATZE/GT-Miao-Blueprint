@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.hologram;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -29,6 +30,8 @@ import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 
 final class HologramPrepaidMaterials {
+
+    private static final String UNVERIFIED_PLACEMENT = "unverified-placement";
 
     /** One settlement owns the live balance until its remaining items are durably recorded. */
     private static final Map<Path, HologramPrepaidMaterials> OWNED_SETTLEMENTS = new LinkedHashMap<>();
@@ -322,7 +325,7 @@ final class HologramPrepaidMaterials {
         void freeze() {
             frozen = true;
             var pending = new NBTTagCompound();
-            pending.setString("state", "unverified-placement");
+            pending.setString("state", UNVERIFIED_PLACEMENT);
             pending.setIntArray("cell", new int[] { x, y, z });
             pending.setTag("items", encode(payments()));
             pending.setLong("amount", total(held));
@@ -705,7 +708,8 @@ final class HologramPrepaidMaterials {
     static String status(EntityPlayerMP player) {
         var pending = recoverable(player);
         if (pending == null) return "";
-        return "整单施工凭据 " + pending.journal.request()
+        var cell = pending.receipt.getCompoundTag("cellPending");
+        String status = "整单施工凭据 " + pending.journal.request()
             + "，已耗 "
             + pending.receipt.getLong("spent")
             + " 件，待交付 "
@@ -714,14 +718,60 @@ final class HologramPrepaidMaterials {
             + pending.unknownAmount()
             + " 件。"
             + (pending.saveFailed ? "待退材料未能保存。" : "");
+        if (UNVERIFIED_PLACEMENT.equals(cell.getString("state")) && cell.getIntArray("cell").length == 3)
+            status += "\n维度 " + pending.receipt.getInteger("dimension")
+                + " "
+                + Arrays.toString(cell.getIntArray("cell"))
+                + "，核实该格材料已消耗后用 prepaid-accept-cell <整单凭据编号>。";
+        return status;
     }
 
-    static void confirmNativeSave(EntityPlayerMP player, String request) {
+    private static HologramPrepaidMaterials forConfirmation(EntityPlayerMP player, String request) {
         if (HologramConstructionJobs.active(player)) throw new IllegalStateException("施工尚未结束。");
         var pending = recoverable(player);
         if (pending == null || !pending.journal.request()
             .toString()
             .equals(request)) throw new IllegalStateException("整单施工凭据编号不匹配。");
+        return pending;
+    }
+
+    static void acceptCell(EntityPlayerMP player, String request) {
+        var pending = forConfirmation(player, request);
+        if (HologramConstructionJournal.pending(player)) throw new IllegalStateException("请先核定现场，用 accept 确认施工凭据。");
+        var receipt = pending.receipt;
+        var cell = receipt.getCompoundTag("cellPending");
+        if (pending.journal.legacy() || pending.settling
+            || pending.saveFailed
+            || stopping
+            || pending.externalSaveUnverified()
+            || receipt.hasKey("debitPending")
+            || receipt.hasKey("refundPending")
+            || !UNVERIFIED_PLACEMENT.equals(cell.getString("state")))
+            throw new IllegalStateException("该整单凭据没有可核定的单格，或另有未确认操作。");
+        if (!validCellPayment(cell)) throw new IllegalStateException("该格的材料明细与数量无法核对，已保留原凭据。");
+        // Cell.take already removed these items from balance. Publish the decision before any remaining delivery.
+        receipt.setLong("spent", Math.addExact(receipt.getLong("spent"), cell.getLong("amount")));
+        receipt.removeTag("cellPending");
+        pending.journal.persist();
+        resume(player);
+    }
+
+    private static boolean validCellPayment(NBTTagCompound cell) {
+        if (cell.getIntArray("cell").length != 3 || !cell.hasKey("amount", 4)
+            || !(cell.getTag("items") instanceof NBTTagList items)
+            || items.tagCount() > 0 && items.func_150303_d() != 10) return false;
+        long amount = 0;
+        for (int index = 0; index < items.tagCount(); index++) {
+            var row = items.getCompoundTagAt(index);
+            if (!row.hasKey("amount", 4) || row.getLong("amount") <= 0
+                || ItemStack.loadItemStackFromNBT(row.getCompoundTag("stack")) == null) return false;
+            amount = Math.addExact(amount, row.getLong("amount"));
+        }
+        return amount == cell.getLong("amount");
+    }
+
+    static void confirmNativeSave(EntityPlayerMP player, String request) {
+        var pending = forConfirmation(player, request);
         if (!pending.journal.legacy() || pending.settling
             || !pending.externalSaveUnverified()
             || pending.receipt.hasKey("debitPending")
