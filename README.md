@@ -58,11 +58,15 @@ English · [简体中文](./README.zh-CN.md)
 
 ## Area blueprints and isometric view
 
-First-person and isometric views share the same projection. An independent inset keeps the wider site in view during close work. The orthographic camera shows the footprint against roads and chunk boundaries, while X-ray slices reveal machinery, pipes and cables behind walls.
+Use the **gear** in isometric view to set placement, material sources, recovery and automatic cutaway. Terrain clears across the whole view. Indoors, only the part of the roof blocking your character fades. Press **X** for a manual slice or **Shift+X** to resume automatic cutaway.
 
-Open the **gear in the upper right** to change the placement view, automatic cutaway, material sources and recovery destination. When terrain or a broad ceiling blocks the player and the surrounding area, the camera cuts across the entire view at one height. In a small room only the roof fades. You can limit this to terrain or turn it off. **X** takes over with a manual world slice. **Shift+X** resumes automatic cutaways.
+<p align="center">
+  <a href="README/scenes/cutaway-nether.png"><img src="README/scenes/cutaway-nether.png" width="48%" alt="Full-view cutaway in the Nether"></a>
+  <a href="README/scenes/cutaway-roof.png"><img src="README/scenes/cutaway-roof.png" width="48%" alt="Local roof fading"></a><br>
+  <em>Full-view cutaway in the Nether · Local roof fading</em>
+</p>
 
-The projection panel has a separate **blueprint layer ruler**. Drag it or scroll over it to fade higher layers. Click the layer mode to isolate the selected layer, or **All** to restore the full blueprint.
+Drag or scroll the **blueprint layer ruler** to fade higher layers. Switch to a single layer for precise selection, or click **All** to show the full blueprint.
 
 <p align="center">
   <a href="README/scenes/large-first.png"><img src="README/scenes/large-first.png" width="48%" alt="Multi-chunk projection"></a>

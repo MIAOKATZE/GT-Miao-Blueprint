@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Shift-click multiple projections. §6Ctrl+G§r groups them and §6Ctrl+Shift+G§r separates them. The §6segment + 2§r step moves one selection length plus two blocks.",
+      "desc:8": "Shift-click multiple projections. §6Ctrl+G§r groups them and §6Ctrl+Shift+G§r separates them. Set the arrow step to §6Span+2§r to leave a two-block gap between copies.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

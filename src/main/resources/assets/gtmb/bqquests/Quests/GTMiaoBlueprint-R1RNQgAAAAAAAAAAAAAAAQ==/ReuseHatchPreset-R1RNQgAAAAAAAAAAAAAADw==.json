@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Save a layout in §3Hatch Presets§r. Select it on a similar machine and use §6custom placement§r to adjust positions and facings.",
+      "desc:8": "Save a layout in §3Hatch presets§r. Select it on a similar machine and click §6Custom apply§r to adjust hatch positions and facings.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

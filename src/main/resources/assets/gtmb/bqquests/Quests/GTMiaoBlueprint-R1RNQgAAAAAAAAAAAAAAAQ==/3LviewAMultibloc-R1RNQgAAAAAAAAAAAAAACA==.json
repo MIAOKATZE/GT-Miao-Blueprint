@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "§6Right-click a controller§r with the projector to open its structure. §6Shift+right-click§r to inspect it in place. For a controller in inventory, use §6Select Structure§r to find and load it.",
+      "desc:8": "§6Right-click a controller§r with the projector to open its structure. §6Shift+right-click§r to inspect it in place. If the controller is in your inventory, click §6Choose structure§r to find and load it.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

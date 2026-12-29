@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -28,7 +30,7 @@ public final class HologramBackgroundTasks {
 
         @Override
         public void background(String label) {
-            chat(label + "在后台进行；右键投影仪查看进度");
+            chat(projectorOr("task.background", "%1$s在后台进行；右键投影仪查看进度", label));
         }
 
         @Override
@@ -36,13 +38,15 @@ public final class HologramBackgroundTasks {
             completedToken = boundToken;
             boolean noWork = OWNED_PLACEMENT.equals(operation) && placementProgress.terminal() == Outcome.NO_WORK;
             succeeded = result == HologramTaskOwner.Result.SUCCESS && !noWork;
-            completion = noWork ? "无需施工" + (detail == null || detail.isEmpty() ? "" : "：" + detail)
-                : label
-                    + (succeeded ? "已完成"
-                        : result == HologramTaskOwner.Result.PARTIAL ? "部分完成"
-                            : result == HologramTaskOwner.Result.REVIEW_REQUIRED ? "等待确认"
-                                : result == HologramTaskOwner.Result.CANCELLED ? "已取消" : "失败")
-                    + (detail == null || detail.isEmpty() ? "" : "：" + detail);
+            String summary = noWork ? projectorOr("task.no_work", "无需施工") : switch (result) {
+                case SUCCESS -> projectorOr("task.success", "%1$s已完成", label);
+                case PARTIAL -> projectorOr("task.partial", "%1$s部分完成", label);
+                case REVIEW_REQUIRED -> projectorOr("task.review", "%1$s等待确认", label);
+                case CANCELLED -> projectorOr("task.cancelled", "%1$s已取消", label);
+                case FAILURE -> projectorOr("task.failed", "%1$s失败", label);
+            };
+            completion = detail == null || detail.isEmpty() ? summary
+                : projectorOr("task.detail", "%1$s：%2$s", summary, detail);
             if (OWNED_CONTEXT_LOST.equals(operation)) completion = detail;
             if ("orderMissingMaterials".equals(operation)) completion += "；右键投影仪返回材料确认，点击“刷新材料”核对后继续放置。";
             chat(completion);
@@ -85,11 +89,11 @@ public final class HologramBackgroundTasks {
 
     static String status() {
         if (!busy()) return completion;
-        if (cancelling) return "正在取消，请等待服务端收尾";
+        if (cancelling) return projectorOr("task.cancelling", "正在取消，请等待服务端收尾");
         if (awaitingReview()) return "保存等待人工审核；右键投影仪继续当前审核";
         if (awaitingSourceReview()) return "区域导入等待确认；右键投影仪继续当前确认";
         HologramProgress progress = progress();
-        return progress == null ? label() + "进行中，请稍候"
+        return progress == null ? projectorOr("task.running", "%1$s进行中，请稍候", label())
             : HologramProgressView.phase(progress.phase) + " · "
                 + percentage()
                 + " · "
@@ -157,7 +161,7 @@ public final class HologramBackgroundTasks {
         placementProgress.expireTerminal(placementContext, System.nanoTime());
         if (ownedPlacementTask() && !placementProgress.active(placement, placementContext)) {
             // Dropping a connection retires our observation, not the server transaction.
-            String detail = "原世界或连接已离开，服务器施工结果未知";
+            String detail = projectorOr("native.reason.remote.context_lost", "原世界或连接已离开，服务器施工结果未知");
             placementProgress.clear();
             operation = OWNED_CONTEXT_LOST;
             OWNER.finish(OWNER.token(), HologramTaskOwner.Result.FAILURE, detail);
@@ -304,9 +308,9 @@ public final class HologramBackgroundTasks {
             return "";
         if (!busy() && completedToken == ticket.token) return completion;
         if (!ownsPlacement(ticket)) return "";
-        if (cancelling) return "正在取消，请等待服务端收尾";
+        if (cancelling) return projectorOr("task.cancelling", "正在取消，请等待服务端收尾");
         if (HologramClientRemoteNativePlacement.waitingForServer(ticket))
-            return HologramUiText.projectorOr("stock.hud_waiting", "Waiting for the server result");
+            return projectorOr("stock.hud_waiting", "Waiting for the server result");
         HologramProgress progress = ownedPlacementView(ticket);
         if (progress == null) return "";
         String summary = HologramProgressView.summary(progress, System.nanoTime());

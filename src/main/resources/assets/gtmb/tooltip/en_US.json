@@ -385,7 +385,7 @@
       },
       "links": {
         "blueprints": {
-          "prefix": "§7蓝图站：§b",
+          "prefix": "§7Blueprint website: §b",
           "value": "https://miaokatze.com/blueprints"
         }
       }

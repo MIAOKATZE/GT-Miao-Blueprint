@@ -210,7 +210,7 @@ final class HologramNativeUiText {
             case "施工已取消，已提交结果保留。" -> projectorOr("native.reason.job.cancelled", raw);
             case "施工完成。" -> projectorOr("native.reason.job.complete", raw);
             case "施工区块已卸载。" -> projectorOr("native.reason.job.unloaded", raw);
-            case "目标被占用，未替换原方块。" -> projectorOr("native.reason.job.occupied", raw);
+            case "目标被占用，未替换原方块。", "建造目标被占用，未修改原方块。" -> projectorOr("native.reason.job.occupied", raw);
             case "回收队列尚未交付。" -> projectorOr("native.reason.job.delivery", raw);
             case "原生拆除回调失败，实际掉落已保留。" -> projectorOr("native.reason.job.removal_failed", raw);
             case "施工异常，已提交结果保留。" -> projectorOr("native.reason.job.failed", raw);
@@ -252,7 +252,9 @@ final class HologramNativeUiText {
             case "GT native item installed a foreign sandbox tile" -> projectorOr(
                 "native.reason.item_state.foreign_tile",
                 raw);
-            case "所选材料来源已变化，本格未提交。", "取料后施工条件已变化。" -> projectorOr("native.reason.material.conditions_changed", raw);
+            case "所选材料来源已变化，本格未提交。", "取料后施工条件已变化。", "权限检查后施工凭据或材料已变化。" -> projectorOr(
+                "native.reason.material.conditions_changed",
+                raw);
             case "原生材料退款未完成。" -> projectorOr("native.reason.material.refund_pending", raw);
             case "原生方块拒绝已保存的方向状态。" -> projectorOr("native.reason.construction.pose_rejected", raw);
             case "原生设备拒绝目标对齐。" -> projectorOr("native.reason.alignment.unsupported", raw);
@@ -355,7 +357,7 @@ final class HologramNativeUiText {
             case "AE 蓝图仍有未处理的净化问题；请修正对应标记后保存" -> projectorOr(
                 "native.reason.local.ae_cleanup",
                 "AE 蓝图仍有未处理的净化问题；请修正对应标记后保存");
-            case "原生施工上下文已变化" -> projectorOr("native.reason.local.context_changed", "原生施工上下文已变化");
+            case "原生施工上下文已变化", "施工上下文已变化" -> projectorOr("native.reason.local.context_changed", raw);
             case "请手持确认施工时的投影仪" -> projectorOr("native.reason.local.tool_changed", "请手持确认施工时的投影仪");
             case "施工锚点超出世界边界" -> projectorOr("native.reason.local.anchor_bounds", "施工锚点超出世界边界");
             case "施工锚点所在区块未加载" -> projectorOr("native.reason.local.anchor_unloaded", "施工锚点所在区块未加载");
@@ -375,7 +377,7 @@ final class HologramNativeUiText {
             case "原生蓝图超出此施工方式的坐标范围" -> projectorOr("native.reason.local.coordinate_range", "原生蓝图超出此施工方式的坐标范围");
             case "无法开始原生蓝图施工" -> projectorOr("native.reason.local.cannot_start", "无法开始原生蓝图施工");
             case "关闭施工界面失败，未开始施工。" -> projectorOr("native.reason.job.close_failed", "关闭施工界面失败，未开始施工。");
-            case "施工已取消" -> projectorOr("native.reason.local.cancelled", "施工已取消");
+            case "施工已取消", "原生施工已取消" -> projectorOr("native.reason.local.cancelled", raw);
             case "没有需要放置的方块" -> projectorOr("native.reason.local.no_work", "没有需要放置的方块");
             case "开始原生蓝图施工" -> projectorOr("native.reason.local.started", "开始原生蓝图施工");
             case "正在核对原生施工目标" -> projectorOr("native.reason.local.checking", "正在核对原生施工目标");
@@ -385,6 +387,49 @@ final class HologramNativeUiText {
             case "施工受阻或缺料，已停止" -> projectorOr("native.reason.local.blocked", "施工受阻或缺料，已停止");
             case "读取或执行原生蓝图失败，已停止" -> projectorOr("native.reason.local.read_failed", "读取或执行原生蓝图失败，已停止");
             case "施工结果不能确认" -> projectorOr("native.reason.local.cannot_confirm", "施工结果不能确认");
+            case "服务器原生蓝图队列已满" -> projectorOr("native.reason.remote.queue_full", raw);
+            case "无施工权限或蓝图准备已失效" -> projectorOr("native.reason.remote.denied_or_expired", raw);
+            case "服务器蓝图服务未就绪" -> projectorOr("native.reason.remote.unavailable", raw);
+            case "过期或已有原生蓝图准备" -> projectorOr("native.reason.remote.expired_or_busy", raw);
+            case "原生蓝图准备已失效" -> projectorOr("native.reason.remote.expired", raw);
+            case "无施工权限、目标越界或料源已改变" -> projectorOr("native.reason.remote.target_changed", raw);
+            case "上传非预期或上下文已变" -> projectorOr("native.reason.remote.unexpected_upload", raw);
+            case "上传已超时" -> projectorOr("native.reason.remote.upload_timeout", raw);
+            case "服务器已停止" -> projectorOr("native.reason.remote.server_stopped", raw);
+            case "已取消或保存版本已改变" -> projectorOr("native.reason.remote.version_changed", raw);
+            case "无法打开指定的已保存版本" -> projectorOr("native.reason.remote.open_failed", raw);
+            case "连接已关闭；服务器按已落方块结算" -> projectorOr("native.reason.remote.disconnected", raw);
+            case "等待服务器施工回执超时，不能确认结果" -> projectorOr("native.reason.remote.result_timeout", raw);
+            case "无效的服务器上传偏移" -> projectorOr("native.reason.remote.invalid_offset", raw);
+            case "原生源读取失败" -> projectorOr("native.reason.remote.read_failed", raw);
+            case "无效的原生蓝图缓存数量", "无效的私缓存数量" -> projectorOr("native.reason.remote.cache_slots", raw);
+            case "原生蓝图私缓存目录不可用" -> projectorOr("native.reason.remote.cache_directory", raw);
+            case "缺少已认证的玩家" -> projectorOr("native.reason.remote.cache_owner", raw);
+            case "该玩家的原生蓝图缓存无法读取；请管理员检查目录权限后重新加载" -> projectorOr("native.reason.remote.cache_unreadable", raw);
+            case "原生源身份或大小无效" -> projectorOr("native.reason.remote.invalid_source", raw);
+            case "服务器私缓存文件在使用时被外部替换" -> projectorOr("native.reason.remote.cache_replaced", raw);
+            case "原生源长度与缓存不匹配" -> projectorOr("native.reason.remote.cache_length", raw);
+            case "施工占用缓存版本" -> projectorOr("native.reason.remote.cache_in_use", raw);
+            case "该玩家私缓存已满，缓存条目正在施工" -> projectorOr("native.reason.remote.cache_full", raw);
+            case "私缓存已有版本或正在上传" -> projectorOr("native.reason.remote.upload_busy", raw);
+            case "全服原生私缓存已满" -> projectorOr("native.reason.remote.server_cache_full", raw);
+            case "上传请求已失效" -> projectorOr("native.reason.remote.upload_expired", raw);
+            case "原生上传帧过期或偏移无效" -> projectorOr("native.reason.remote.invalid_frame", raw);
+            case "原生源未传完或已经完成" -> projectorOr("native.reason.remote.upload_state", raw);
+            case "上传的原生源与已保存版本不同" -> projectorOr("native.reason.remote.upload_changed", raw);
+            case "私缓存序号溢出" -> projectorOr("native.reason.remote.cache_limit", raw);
+            case "临时原生源已变化" -> projectorOr("native.reason.remote.staged_changed", raw);
+            case "量子终端槽位选择无效" -> projectorOr("native.reason.local.terminal_slots", raw);
+            case "已保存源已释放" -> projectorOr("native.reason.local.source_released", raw);
+            case "已有施工或编辑任务" -> projectorOr("native.reason.local.busy", raw);
+            case "施工凭据已变化或目标未加载。" -> projectorOr("native.reason.local.target_changed", raw);
+            case "目标位置未加载或超出世界边界，已跳过。" -> projectorOr("native.reason.local.target_skipped", raw);
+            case "当前无权修改目标，或世界正在恢复。" -> projectorOr("native.reason.local.denied", raw);
+            case "目标位置不满足原生放置条件。" -> projectorOr("native.reason.local.placement", raw);
+            case "控制器所在区块未加载。" -> projectorOr("native.reason.local.controller_unloaded", raw);
+            case "控制器位置已被占用，本次施工已停止。" -> projectorOr("native.reason.local.controller_occupied", raw);
+            case "控制器位置无放置权限，本次施工已停止。" -> projectorOr("native.reason.local.controller_denied", raw);
+            case "缺少选定的控制器，请补充后再放置。" -> projectorOr("native.reason.local.controller_missing", raw);
             case "LOCAL_NATIVE_PREVIEW_UNSTABLE" -> projectorOr(
                 "native.reason.preview.unstable",
                 "Native structure generation did not finish within the pass limit.");

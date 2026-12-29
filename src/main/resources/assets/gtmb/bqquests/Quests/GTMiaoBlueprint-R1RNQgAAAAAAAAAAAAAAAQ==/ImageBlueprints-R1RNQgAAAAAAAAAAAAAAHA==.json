@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Put the image in §3MiaoBlueprintPicture§r in your game directory. Refresh §3Image Blueprint§r, select the file, set the scale and pixel size, then generate pixel art in a blank plan or choose a position in an existing one.",
+      "desc:8": "With LittleTiles installed, put the image in §3MiaoBlueprintPicture§r in your game directory. Open §3Image blueprint§r, click Refresh, select the file and set the scale and pixel size. Click Create Pixel Art for a blank plan or Choose Position for an existing one.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

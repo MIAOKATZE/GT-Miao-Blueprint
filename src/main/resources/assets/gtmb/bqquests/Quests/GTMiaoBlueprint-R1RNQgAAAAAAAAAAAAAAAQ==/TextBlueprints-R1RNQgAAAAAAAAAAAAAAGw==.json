@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "With LittleTiles installed, open §3Text Blueprint§r and set the text, size and material. To add it to a plan, choose a surface and §6confirm placement§r.",
+      "desc:8": "With LittleTiles installed, open §3Text Blueprint§r and set the text, size and material. To add it to an existing blueprint, click Pick Position, select a surface and click §6Confirm Placement§r.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

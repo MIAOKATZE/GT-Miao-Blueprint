@@ -58,11 +58,15 @@
 
 ## 区域蓝图与等距视角
 
-第一人称和等距视角共用同一份投影。第一人称小窗可以独立取景，等距视角能同时看到建筑轮廓、道路和区块边界。透视切片可逐层查看外墙内的机器、管道和线缆。
+点击等距视角右上角的**齿轮**，可设置自动避挡、放置方式、取料和回收。山体挡住视野时全屏切层，进屋时只淡化挡住人物的屋顶。按 **X** 手动切层，**Shift+X** 恢复自动避挡。
 
-点击等距视角**右上角的齿轮**，可以设置默认放置方式、自动避挡、取料来源和回收去向。当山体或大片顶板遮住玩家和周围区域时，默认会在整个画面中按高度移开上方的方块。进小屋时只淡化所在房间的屋顶。可以选择仅移开山体或关闭避挡。**X** 切换手动世界切层，**Shift+X** 恢复自动避挡。
+<p align="center">
+  <a href="README/scenes/cutaway-nether.png"><img src="README/scenes/cutaway-nether.png" width="48%" alt="下界全屏切层"></a>
+  <a href="README/scenes/cutaway-roof.png"><img src="README/scenes/cutaway-roof.png" width="48%" alt="屋顶局部淡化"></a><br>
+  <em>下界全屏切层 · 屋顶局部淡化</em>
+</p>
 
-蓝图有独立的**层尺**。拖动层尺或在上面滚动鼠标滚轮，选定工作层并淡化上方投影。点击模式按钮可以只看当前层，点击「全部」恢复整份蓝图。
+拖动或滚动**蓝图层尺**，可淡化上层投影或只看当前层。点击「全部」恢复整份蓝图。
 
 <p align="center">
   <a href="README/scenes/large-first.png"><img src="README/scenes/large-first.png" width="48%" alt="跨区块蓝图投影"></a>

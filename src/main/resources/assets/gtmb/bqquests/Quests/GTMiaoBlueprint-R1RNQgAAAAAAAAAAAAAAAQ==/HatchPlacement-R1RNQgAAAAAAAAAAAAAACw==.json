@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Choose a hatch in a preset. Hold a compatible casing and §6drag along a guide§r to set its facing. Release, apply and check the projection.",
+      "desc:8": "Choose a hatch in a preset. In the preview, §6drag from a compatible casing§r along a guide to set the hatch facing. Release the mouse button, click Apply and check the projection.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

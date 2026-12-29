@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Hold Ctrl and left-click and right-click the two corners. §6Shift+left-click§r to import. During placement, §6Ctrl+left-click§r to lock and repeat to check materials.",
+      "desc:8": "Hold Ctrl and left-click one corner, then right-click the opposite corner. Release Ctrl, then §6Shift+left-click§r to import. During placement, §6Ctrl+left-click§r to lock and repeat to check materials.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
