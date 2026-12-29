@@ -607,8 +607,19 @@ final class HologramNativeAdmissionRegression {
             session.materialContext = new HologramMaterials.Context(player, session.materialSettings, 0);
             var lamp = new ItemStack(Blocks.redstone_lamp);
             player.inventory.mainInventory[1] = lamp.copy();
-            var cell = new HologramNativeTargetPlan.Cell(0, 0, 0, Blocks.redstone_lamp, 0, lamp, -1, null, null, null,
-                null, false);
+            var cell = new HologramNativeTargetPlan.Cell(
+                0,
+                0,
+                0,
+                Blocks.redstone_lamp,
+                0,
+                lamp,
+                -1,
+                null,
+                null,
+                null,
+                null,
+                false);
             var target = HologramNativeConstruction.projection(cell);
             world.seed(1, 64, 0, Blocks.wool, 3);
             world.arm();
@@ -631,10 +642,16 @@ final class HologramNativeAdmissionRegression {
                         return prior.post(event);
                     var snapshots = place.getReplacedBlockSnapshots();
                     SimpleAssert.eq(neighbor ? 3 : 2, snapshots.size(), "all native writes reach protection");
-                    SimpleAssert.eq(Blocks.air, snapshots.get(0)
-                        .getReplacedBlock(), "original air");
-                    SimpleAssert.eq(Blocks.redstone_lamp, snapshots.get(1)
-                        .getReplacedBlock(), "intermediate lamp");
+                    SimpleAssert.eq(
+                        Blocks.air,
+                        snapshots.get(0)
+                            .getReplacedBlock(),
+                        "original air");
+                    SimpleAssert.eq(
+                        Blocks.redstone_lamp,
+                        snapshots.get(1)
+                            .getReplacedBlock(),
+                        "intermediate lamp");
                     SimpleAssert.eq(Blocks.lit_redstone_lamp, place.placedBlock, "powered lamp before veto");
                     world.afterNextBlockWrite = () -> {
                         if (neighbor) {
@@ -643,7 +660,8 @@ final class HologramNativeAdmissionRegression {
                             world.afterNextBlockWrite = () -> world.setBlockMetadataWithNotify(1, 64, 0, 4, 2);
                         } else {
                             SimpleAssert.eq(Blocks.redstone_lamp, world.getBlock(0, 64, 0), "restore unlit lamp first");
-                            if (replaced) world.afterNextBlockWrite = () -> world.setBlock(0, 64, 0, Blocks.stone, 0, 2);
+                            if (replaced)
+                                world.afterNextBlockWrite = () -> world.setBlock(0, 64, 0, Blocks.stone, 0, 2);
                         }
                     };
                     try {
@@ -661,8 +679,11 @@ final class HologramNativeAdmissionRegression {
                 var outcome = HologramNativeConstruction.place(session, target, 0, 64, 0, () -> true);
                 SimpleAssert.eq(HologramNativeConstruction.Outcome.FAILED, outcome, "veto rejects placement");
                 SimpleAssert.that(veto.cancelled, "multi-place veto ran: " + session.status);
-                SimpleAssert.eq(neighbor ? 6 : replaced ? 5 : 4, world.writes()
-                    .size(), "every snapshot is restored");
+                SimpleAssert.eq(
+                    neighbor ? 6 : replaced ? 5 : 4,
+                    world.writes()
+                        .size(),
+                    "every snapshot is restored");
                 SimpleAssert.eq(replaced ? Blocks.stone : Blocks.air, world.getBlock(0, 64, 0), "final lamp cell");
                 SimpleAssert.eq(Blocks.wool, world.getBlock(1, 64, 0), "neighbor block remains intact");
                 SimpleAssert.eq(neighbor ? 4 : 3, world.getBlockMetadata(1, 64, 0), "neighbor final metadata");

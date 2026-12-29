@@ -321,9 +321,8 @@ final class HologramConstructionJournal {
                         .equals(current.getString("id"));
                     boolean reusable = sameId ? journal.getLong("revision") == current.getLong("revision")
                         : "settled".equals(current.getString("phase"));
-                    if (!identified(player, current) || !reusable)
-                        throw new IOException(
-                            "Construction recovery identity/revision conflict; no evidence overwritten");
+                    if (!identified(player, current) || !reusable) throw new IOException(
+                        "Construction recovery identity/revision conflict; no evidence overwritten");
                 }
             }
             if (containerOperation == null) journal.setBoolean("durable", true);
@@ -607,8 +606,8 @@ final class HologramConstructionJournal {
 
     // A single-cell receipt has no durable post-placement identity. Never remove a later occupant.
     private static boolean originalCell(World world, NBTTagCompound journal) {
-        if (!journal.hasKey("x", 3) || !journal.hasKey("y", 3) || !journal.hasKey("z", 3)
-            || !journal.hasKey("meta", 3)) return false;
+        if (!journal.hasKey("x", 3) || !journal.hasKey("y", 3) || !journal.hasKey("z", 3) || !journal.hasKey("meta", 3))
+            return false;
         int x = journal.getInteger("x"), y = journal.getInteger("y"), z = journal.getInteger("z");
         if (!journal.getString("block")
             .equals(Block.blockRegistry.getNameForObject(world.getBlock(x, y, z)))
@@ -660,8 +659,7 @@ final class HologramConstructionJournal {
         if (!"rollback".equals(action)) throw new IllegalStateException("核定操作仅支持 accept / rollback");
         if (journal.getBoolean("nativeMultiCell"))
             throw new IllegalStateException("原生多格操作需人工核对 nativeSnapshots；禁止仅恢复主格后退款，核定现场后使用 accept");
-        if (journal.getBoolean("settlementStarted"))
-            throw new IllegalStateException("这笔施工已开始退款，请核对返还记录后用 accept 结案。");
+        if (journal.getBoolean("settlementStarted")) throw new IllegalStateException("这笔施工已开始退款，请核对返还记录后用 accept 结案。");
         if (journal.hasKey("operation") || journal.getBoolean("commitStarted"))
             throw new IllegalStateException("原生结果未知或补偿已开始，禁止重放；先核对 operation 并使用 extraction 核定实际量，或人工处理后 accept");
         if (player.worldObj.provider.dimensionId != journal.getInteger("dimension")

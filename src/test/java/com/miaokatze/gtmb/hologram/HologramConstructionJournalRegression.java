@@ -570,7 +570,8 @@ public final class HologramConstructionJournalRegression {
         Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         try (var f = new HologramNativeSavedWorldRegression.Fixture((sun.misc.Unsafe) field.get(null), 5)) {
             var player = f.player;
-            TestSupport.set(net.minecraft.world.World.class, f.world, "playerEntities", Collections.singletonList(player));
+            TestSupport
+                .set(net.minecraft.world.World.class, f.world, "playerEntities", Collections.singletonList(player));
             f.login();
             var journal = HologramConstructionJournal.beginAction(player, 1, 64, 1, Blocks.air, 0, null, 0);
             HologramConstructionJournal.persist(player, journal);
@@ -594,7 +595,8 @@ public final class HologramConstructionJournalRegression {
                         require(HologramConstructionJournal.pending(player), "missing replacement is not clearance");
                     }
                     Files.write(file, settled);
-                    if (explicitRetry) require(!HologramConstructionJournal.pending(player), "explicit retry reads now");
+                    if (explicitRetry)
+                        require(!HologramConstructionJournal.pending(player), "explicit retry reads now");
                 }
                 var before = owner.getTag(HologramConstructionJournal.KEY);
                 HologramWorkBudget.startServerTick();
@@ -604,8 +606,8 @@ public final class HologramConstructionJournalRegression {
                     HologramWorkBudget.endServerTick();
                 }
                 // A failed read installs a fresh blocker. Count replacements without production instrumentation.
-                if (before != owner.getTag(HologramConstructionJournal.KEY) && owner.hasKey(HologramConstructionJournal.KEY))
-                    failures++;
+                if (before != owner.getTag(HologramConstructionJournal.KEY)
+                    && owner.hasKey(HologramConstructionJournal.KEY)) failures++;
                 if (explicitRetry && tick == 15) require(f.stock() == 7, "manual confirmation bypasses backoff");
             }
             require(f.stock() == 7 && !HologramMaterials.Context.pendingWorldRecovery(player), "repair delivers once");
@@ -675,8 +677,7 @@ public final class HologramConstructionJournalRegression {
             var legacy = HologramConstructionJournal
                 .begin(player, 2, 64, 1, Blocks.air, 0, null, HologramMaterialAccess.copyInventory(player, 0), 0);
             String legacyId = legacy.getString("id");
-            var payment = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), 0)
-                .begin()
+            var payment = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), 0).begin()
                 .journal(legacy);
             require(payment.takeOne(new ItemStack(Blocks.stone), false), "legacy payment");
             payment.requested("item", nativeItemReceipt(1));

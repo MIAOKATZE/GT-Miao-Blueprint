@@ -142,9 +142,8 @@ public final class HologramPrepaidRestartRegression {
                     state = CompressedStreamTools.readCompressed(stream);
                 }
                 inventory.readFromNBT(state.getTagList("slots", 10));
-                for (int i = 0; i < STOCK; i++)
-                    if (state.getBoolean("cell" + i))
-                        f.world.seed(i, 64, 1, Blocks.stone, i == 1 ? state.getInteger("meta") : 0);
+                for (int i = 0; i < STOCK; i++) if (state.getBoolean("cell" + i))
+                    f.world.seed(i, 64, 1, Blocks.stone, i == 1 ? state.getInteger("meta") : 0);
                 f.world.arm();
                 var old = HologramPrepaidJournal.load(player);
                 long revision = old == null ? 0
@@ -299,7 +298,9 @@ public final class HologramPrepaidRestartRegression {
                 order.persist();
                 var status = HologramPrepaidMaterials.status(player);
                 command.processCommand(server, accept);
-                require(status.contains(request) && status.contains("[1, 64, 1]") && status.contains(accept[2]), status);
+                require(
+                    status.contains(request) && status.contains("[1, 64, 1]") && status.contains(accept[2]),
+                    status);
                 require(
                     HologramPrepaidJournal.load(player)
                         .settled(),
