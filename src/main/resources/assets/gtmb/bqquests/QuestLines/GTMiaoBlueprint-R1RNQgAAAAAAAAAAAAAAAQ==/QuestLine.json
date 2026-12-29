@@ -1,0 +1,19 @@
+{
+  "properties:10": {
+    "betterquesting:10": {
+      "bg_image:8": "",
+      "bg_size:3": 256,
+      "desc:8": "Use the §3Neko Blueprint Hologram Projector§r to save builds, preview multiblocks and check materials before construction.\n\nTop: structures and hatches. Middle: blueprints and construction. Bottom: isometric controls, sharing and relocation.",
+      "icon:10": {
+        "Count:3": 1,
+        "Damage:2": 0,
+        "OreDict:8": "",
+        "id:8": "gtmb:neko_hologram_projector"
+      },
+      "name:8": "§3§lGTMB · Miao Blueprint§r",
+      "visibility:8": "NORMAL"
+    }
+  },
+  "questLineIDHigh:4": 5139818020599758848,
+  "questLineIDLow:4": 1
+}

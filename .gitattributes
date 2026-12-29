@@ -3,3 +3,5 @@ src/main/resources/assets/gtmb/tutorial/*.nbt.gz binary
 src/main/resources/assets/gtmb/tutorial/*.provenance.properties binary
 # Portable blueprints and their covers authenticate each other's exact bytes.
 examples/*/*.json binary
+# Preserve the line endings of the approved BQ workspace export.
+src/main/resources/assets/gtmb/bqquests/**/*.json text eol=lf

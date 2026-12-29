@@ -7,6 +7,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.miaokatze.gtmb.Tags;
+import com.miaokatze.gtmb.crossmod.bq.BqQuestInjector;
 import com.miaokatze.gtmb.hologram.HologramAeCraftingOrders;
 import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.gtmb.hologram.HologramCommand;
@@ -14,11 +15,13 @@ import com.miaokatze.gtmb.hologram.HologramLibraryCommand;
 import com.miaokatze.gtmb.hologram.HologramLibraryFacade;
 import com.miaokatze.gtmb.hologram.HologramStockActionTrace;
 
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 
@@ -27,7 +30,7 @@ import cpw.mods.fml.common.event.FMLServerStoppingEvent;
     modid = GTMiaoBlueprint.MODID,
     name = "GT-Miao-Blueprint",
     version = Tags.VERSION,
-    dependencies = "required-after:miaokatzecore@[1.0.29,);required-after:gregtech;required-after:structurelib;required-after:appliedenergistics2;required-after:modularui2")
+    dependencies = "required-after:miaokatzecore@[1.0.35,);required-after:gregtech;required-after:structurelib;required-after:appliedenergistics2;required-after:modularui2;after:betterquesting")
 public final class GTMiaoBlueprint {
 
     public static final String MODID = "gtmb";
@@ -60,6 +63,16 @@ public final class GTMiaoBlueprint {
     public void serverStarting(FMLServerStartingEvent event) {
         event.registerServerCommand(new HologramCommand());
         event.registerServerCommand(new HologramLibraryCommand());
+    }
+
+    @Mod.EventHandler
+    public void serverStarted(FMLServerStartedEvent event) {
+        if (!Loader.isModLoaded("betterquesting")) return;
+        try {
+            BqQuestInjector.inject();
+        } catch (RuntimeException | LinkageError failure) {
+            LOG.error("[BQ] 猫猫蓝图任务加载失败", failure);
+        }
     }
 
     @Mod.EventHandler

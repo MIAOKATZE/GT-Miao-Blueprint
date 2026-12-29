@@ -1,0 +1,149 @@
+{
+  "questLines": [
+    {
+      "entries": [
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LnekoBlueprintH-R1RNQgAAAAAAAAAAAAAAAQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LnekoBlueprintH-R1RNQgAAAAAAAAAAAAAAAQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/SelectARegion-R1RNQgAAAAAAAAAAAAAAAg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/SelectARegion-R1RNQgAAAAAAAAAAAAAAAg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/CombineRegions-R1RNQgAAAAAAAAAAAAAAAw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/CombineRegions-R1RNQgAAAAAAAAAAAAAAAw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LsaveABlueprint-R1RNQgAAAAAAAAAAAAAABA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LsaveABlueprint-R1RNQgAAAAAAAAAAAAAABA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/PositionABluepri-R1RNQgAAAAAAAAAAAAAABQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/PositionABluepri-R1RNQgAAAAAAAAAAAAAABQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LreviewAndBuild-R1RNQgAAAAAAAAAAAAAABg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LreviewAndBuild-R1RNQgAAAAAAAAAAAAAABg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/RepeatPlacement-R1RNQgAAAAAAAAAAAAAABw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/RepeatPlacement-R1RNQgAAAAAAAAAAAAAABw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LviewAMultibloc-R1RNQgAAAAAAAAAAAAAACA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LviewAMultibloc-R1RNQgAAAAAAAAAAAAAACA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/CompareLayers-R1RNQgAAAAAAAAAAAAAACQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/CompareLayers-R1RNQgAAAAAAAAAAAAAACQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/TiersAndChannels-R1RNQgAAAAAAAAAAAAAACg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/TiersAndChannels-R1RNQgAAAAAAAAAAAAAACg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/HatchPlacement-R1RNQgAAAAAAAAAAAAAACw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/HatchPlacement-R1RNQgAAAAAAAAAAAAAACw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/SwapProjectedHat-R1RNQgAAAAAAAAAAAAAADA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/SwapProjectedHat-R1RNQgAAAAAAAAAAAAAADA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/RetrofitAMultibl-R1RNQgAAAAAAAAAAAAAADQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/RetrofitAMultibl-R1RNQgAAAAAAAAAAAAAADQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/BuildAMultiblock-R1RNQgAAAAAAAAAAAAAADg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/BuildAMultiblock-R1RNQgAAAAAAAAAAAAAADg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ReuseHatchPreset-R1RNQgAAAAAAAAAAAAAADw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ReuseHatchPreset-R1RNQgAAAAAAAAAAAAAADw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/MaterialSources-R1RNQgAAAAAAAAAAAAAAEA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/MaterialSources-R1RNQgAAAAAAAAAAAAAAEA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/RequestMissingPa-R1RNQgAAAAAAAAAAAAAAEQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/RequestMissingPa-R1RNQgAAAAAAAAAAAAAAEQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/DecorationVouche-R1RNQgAAAAAAAAAAAAAAEg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/DecorationVouche-R1RNQgAAAAAAAAAAAAAAEg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LisometricViewR-R1RNQgAAAAAAAAAAAAAAEw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LisometricViewR-R1RNQgAAAAAAAAAAAAAAEw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/IsometricSelecti-R1RNQgAAAAAAAAAAAAAAFA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/IsometricSelecti-R1RNQgAAAAAAAAAAAAAAFA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/WorldCutaways-R1RNQgAAAAAAAAAAAAAAFQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/WorldCutaways-R1RNQgAAAAAAAAAAAAAAFQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/BlueprintLayers-R1RNQgAAAAAAAAAAAAAAFg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/BlueprintLayers-R1RNQgAAAAAAAAAAAAAAFg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/CopyProjections-R1RNQgAAAAAAAAAAAAAAFw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/CopyProjections-R1RNQgAAAAAAAAAAAAAAFw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/GroupAndSpacePro-R1RNQgAAAAAAAAAAAAAAGA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/GroupAndSpacePro-R1RNQgAAAAAAAAAAAAAAGA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ServerLibrary-R1RNQgAAAAAAAAAAAAAAGQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ServerLibrary-R1RNQgAAAAAAAAAAAAAAGQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ConvertLegacyBlu-R1RNQgAAAAAAAAAAAAAAGg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ConvertLegacyBlu-R1RNQgAAAAAAAAAAAAAAGg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/TextBlueprints-R1RNQgAAAAAAAAAAAAAAGw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/TextBlueprints-R1RNQgAAAAAAAAAAAAAAGw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ImageBlueprints-R1RNQgAAAAAAAAAAAAAAHA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/ImageBlueprints-R1RNQgAAAAAAAAAAAAAAHA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LcutAndRelocate-R1RNQgAAAAAAAAAAAAAAHQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/3LcutAndRelocate-R1RNQgAAAAAAAAAAAAAAHQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/PasteOrRestore-R1RNQgAAAAAAAAAAAAAAHg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/PasteOrRestore-R1RNQgAAAAAAAAAAAAAAHg==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/DismantleAndReco-R1RNQgAAAAAAAAAAAAAAHw==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/DismantleAndReco-R1RNQgAAAAAAAAAAAAAAHw==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/SelectMultipleBl-R1RNQgAAAAAAAAAAAAAAIA==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/SelectMultipleBl-R1RNQgAAAAAAAAAAAAAAIA==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/MoveOrCopyAStruc-R1RNQgAAAAAAAAAAAAAAIQ==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/MoveOrCopyAStruc-R1RNQgAAAAAAAAAAAAAAIQ==.json"
+        },
+        {
+          "entryFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/AddBuildingNotes-R1RNQgAAAAAAAAAAAAAAIg==.json",
+          "questFile": "assets/gtmb/bqquests/Quests/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/AddBuildingNotes-R1RNQgAAAAAAAAAAAAAAIg==.json"
+        }
+      ],
+      "idHigh": 5139818020599758848,
+      "idLow": 1,
+      "lineFile": "assets/gtmb/bqquests/QuestLines/GTMiaoBlueprint-R1RNQgAAAAAAAAAAAAAAAQ==/QuestLine.json",
+      "orderIndex": 904
+    }
+  ],
+  "version": 1
+}

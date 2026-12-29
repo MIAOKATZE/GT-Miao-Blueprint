@@ -26,12 +26,12 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **源码版本** | [`v1.0.44`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.44) |
+| **源码版本** | [`v1.0.48`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.48) |
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**，2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **运行环境** | 客户端与服务端 |
-| **必需前置** | **[MIAOKATZE Core 1.0.29+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
-| **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
+| **必需前置** | **[MIAOKATZE Core 1.0.35+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪）、**BetterQuesting**（34 项任务） |
 
 ---
 
@@ -157,6 +157,13 @@ LittleTiles 小瓷砖支持立体文字、厂区标牌和像素画。文字蓝�
 </p>
 
 蓝图库支持本地收藏、三维预览和服务器共享。私用蓝图与公开蓝图分开管理，公开导出会过滤敏感坐标、玩家身份与私有网络配置。剪切暂存独立保存在原存档中。
+
+## BetterQuesting 任务线
+
+<p align="center">
+  <a href="README/quests/main-zh.webp"><img src="README/quests/main-zh.webp" width="100%" alt="猫猫蓝图 · 34 项任务"></a><br>
+  <em>猫猫蓝图 · 34 项任务</em>
+</p>
 
 ## 开发测试
 

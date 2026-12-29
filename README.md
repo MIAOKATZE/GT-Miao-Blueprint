@@ -26,12 +26,12 @@ English · [简体中文](./README.zh-CN.md)
 
 | Item | Details |
 | --- | --- |
-| **Source version** | [`v1.0.44`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.44) |
+| **Source version** | [`v1.0.48`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.48) |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**, 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Environment** | Client and server |
-| **Required Dependencies** | **[MIAOKATZE Core 1.0.29+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
-| **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
+| **Required Dependencies** | **[MIAOKATZE Core 1.0.35+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Optional Integrations** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine), **BetterQuesting** (34 quests) |
 
 ---
 
@@ -157,6 +157,13 @@ LittleTiles microblocks turn lettering and pixel art into signs, logos and three
 </p>
 
 The library supports local collections, 3D previews and server sharing. Public exports filter out sensitive coordinates, player identities and private network settings. Stored cuts stay separate in the original save.
+
+## BetterQuesting
+
+<p align="center">
+  <a href="README/quests/main-en.webp"><img src="README/quests/main-en.webp" width="100%" alt="Miao Blueprint · 34 quests"></a><br>
+  <em>Miao Blueprint · 34 quests</em>
+</p>
 
 ## Developer testing
 
