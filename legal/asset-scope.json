@@ -5,8 +5,8 @@
   "effectiveFrom": "v0.3.21",
   "canonicalSource": "https://github.com/MIAOKATZE/GT-Miao-Blueprint",
   "rightsHolder": "MIAOKATZE; other applicable rights holders retain their existing notices",
-  "defaultLicense": "AGPL-3.0-only",
-  "codeAdditionalTerms": "AGPL-ADDITIONAL-TERMS.md",
+  "defaultLicense": "LicenseRef-MIAOKATZE-BSD-3-Clause-Additional-Terms",
+  "codeAdditionalTerms": "LICENSE",
   "ruleOrder": "last matching rule wins; paths are relative to src/main/resources or the JAR root; ** also matches zero directories",
   "rules": [
     {
@@ -34,5 +34,6 @@
     "DejaVu fonts retain their supplied Bitstream/Arev notices. Fusion Pixel and the renamed/subset Miao Wiki Pixel font retain SIL OFL 1.1; the project asset license does not replace these grants.",
     "NOASSERTION preserves the existing permissions for the GT-Monolithic-Dominion assembly recordings. This notice grants no new license over them."
   ],
-  "existingGrants": "No valid existing grant is revoked or narrowed. Existing third-party terms and statutory rights remain applicable."
+  "existingGrants": "No valid existing grant is revoked or narrowed. Existing third-party terms and statutory rights remain applicable.",
+  "codeEffectiveFrom": "v1.0.53"
 }

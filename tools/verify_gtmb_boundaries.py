@@ -35,8 +35,6 @@ LEGACY_HOOKS = re.compile(
 REQUIRED_LEGAL_FILES = (
     "LICENSE",
     "LICENSE-CC-BY-NC-ND.txt",
-    "AGPL-ADDITIONAL-TERMS.md",
-    "AGPL-ADDITIONAL-TERMS.zh-CN.md",
     "NOTICE.md",
     "NOTICE.zh-CN.md",
     "legal/asset-notice.md",
