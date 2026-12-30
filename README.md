@@ -1,4 +1,4 @@
-English · [简体中文](./README.zh-CN.md)
+English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY-NC-ND 4.0](LICENSE-CC-BY-NC-ND.txt)
 
 <p align="center">
   <a href="README/GTMB.png"><img src="README/GTMB.png" width="640" alt="GT-Miao-Blueprint"></a>
@@ -8,7 +8,6 @@ English · [简体中文](./README.zh-CN.md)
 <p align="center"><strong><em>GTMB · Isometric Editing, Multiblock Projection, Text/Image Blueprints &amp; Survival Construction for GTNH</em></strong></p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg"></a>
   <img alt="Minecraft 1.7.10" src="https://img.shields.io/badge/Minecraft-1.7.10-blue.svg">
   <img alt="Forge 10.13.4.1614" src="https://img.shields.io/badge/Forge-10.13.4.1614-blue.svg">
   <img alt="GTMB Latest Release" src="https://img.shields.io/github/v/release/MIAOKATZE/GT-Miao-Blueprint?label=GTMB&amp;color=green">
@@ -175,7 +174,7 @@ Maintainers use regular JARs with the private suite in `MiaoTestLab/README.md`. 
 
 ## License &amp; Origin
 
-Code is licensed under [AGPLv3](LICENSE) with [reasonable additional terms](AGPL-ADDITIONAL-TERMS.md); designated standalone assets are licensed under [CC BY-NC-ND 4.0](ASSET-LICENSE.md). Both licenses apply separately starting from v0.3.21; existing valid grants remain unaffected. [Attribution, Third-Party Exceptions &amp; Compliance Notice](NOTICE.md) · [Asset Scope](LICENSES/asset-scope.json)
+Code uses [AGPL-3.0](LICENSE) with [additional terms](AGPL-ADDITIONAL-TERMS.md). Designated independent assets use [CC BY-NC-ND 4.0](LICENSE-CC-BY-NC-ND.txt). See the [asset rules](legal/asset-scope.json), [asset notice](legal/asset-notice.md) and [credits and exceptions](NOTICE.md).
 
 GT-Miao-Blueprint originated in [GT-Interesting-Thing](https://github.com/MIAOKATZE/GT-Interesting-Thing) and is now maintained independently.
 

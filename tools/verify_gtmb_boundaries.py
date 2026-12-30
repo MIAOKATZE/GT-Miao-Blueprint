@@ -34,10 +34,19 @@ LEGACY_HOOKS = re.compile(
 )
 REQUIRED_LEGAL_FILES = (
     "LICENSE",
+    "LICENSE-CC-BY-NC-ND.txt",
     "AGPL-ADDITIONAL-TERMS.md",
-    "ASSET-LICENSE.md",
+    "AGPL-ADDITIONAL-TERMS.zh-CN.md",
     "NOTICE.md",
-    "LICENSES/CC-BY-NC-ND-4.0.txt",
+    "NOTICE.zh-CN.md",
+    "legal/asset-notice.md",
+    "legal/asset-notice.zh-CN.md",
+    "legal/asset-scope.json",
+    "src/main/resources/assets/gtmb/textures/COPYRIGHT.txt",
+    "src/main/resources/assets/gtmb/fonts/Fusion-Pixel-OFL.txt",
+    "src/main/resources/assets/gtmb/fonts/LICENSE_DEJAVU",
+    "src/main/resources/assets/gtmb/fonts/README.txt",
+    "src/main/resources/assets/gtmb/sounds/assembly/COPYRIGHT.txt",
 )
 
 

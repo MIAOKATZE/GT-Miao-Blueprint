@@ -1,0 +1,7 @@
+GT-Miao-Blueprint | Assembly sound credits
+The charge and impact cues use edits of GT-Monolithic-Dominion's
+EX Tianheng railThunder and railChargeX sound effects by MIAOKATZE.
+Existing permissions for those recordings remain in effect.
+GTMB grants no new CC license over the source recordings.
+See NOTICE.md and legal/asset-scope.json at the root.
+https://github.com/MIAOKATZE/GT-Miao-Blueprint

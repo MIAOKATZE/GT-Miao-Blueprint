@@ -6,24 +6,26 @@
 - Author/publisher: **MIAOKATZE**, subject to the actual authorship and upstream records.
 - Canonical source: https://github.com/MIAOKATZE/GT-Miao-Blueprint
 - This licensing arrangement is adopted from **v0.3.21**. No earlier effective grant is withdrawn.
-- Exact resource designations: [LICENSES/asset-scope.json](LICENSES/asset-scope.json). Later matching rules override earlier rules.
+- Exact resource designations: [legal/asset-scope.json](legal/asset-scope.json). Later matching rules override earlier rules.
 - Code and otherwise undesignated functional project material: AGPL-3.0-only; code additionally points to AGPL-ADDITIONAL-TERMS.md. Standard licenses and third-party notices retain their own terms.
 
 | Resource path | License | Scope / notice |
 | --- | --- | --- |
-| `assets/gtmb/textures/**` | CC-BY-NC-ND-4.0 | independent project artwork |
+| `assets/gtmb/textures/**/*.png` | CC-BY-NC-ND-4.0 | independent project artwork |
 | `assets/gtmb/fonts/DejaVu*.ttf` | LicenseRef-DejaVu | assets/gtmb/fonts/LICENSE_DEJAVU |
 | `assets/gtmb/fonts/*.otf` | OFL-1.1 | assets/gtmb/fonts/Fusion-Pixel-OFL.txt |
+| `assets/gtmb/sounds/assembly/*.ogg` | NOASSERTION | assets/gtmb/sounds/assembly/COPYRIGHT.txt |
+
+The eight assembly sounds in `assets/gtmb/sounds/assembly/*.ogg` are edits of MIAOKATZE’s GT-Monolithic-Dominion EX Tianheng effects (railThunder and railChargeX). NOASSERTION means that this notice preserves the existing permissions and grants no new license over those recordings.
 
 DejaVu fonts retain their supplied Bitstream/Arev notices. Fusion Pixel and the renamed/subset Miao Wiki Pixel font retain SIL OFL 1.1; the project asset license does not replace these grants.
 
 Related upstream: GT-Interesting-Thing (https://github.com/MIAOKATZE/GT-Interesting-Thing) is retained wherever code actually originated there. This distribution is the separately identified project above.
 
-
 ## 1. Licensing Structure
 
 1. Project code that the rights holders are authorized to license under this scheme is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only), with the reasonable additional terms in AGPL-ADDITIONAL-TERMS.md. Preserve the standard AGPLv3 text unchanged.
-2. Independent artwork, models, animation, artistic interface elements, icons, sound effects, and music expressly designated as covered assets are licensed under CC BY-NC-ND 4.0. See ASSET-LICENSE.md and the official CC legal code.
+2. Independent artwork, models, animation, artistic interface elements, icons, sound effects, and music expressly designated as covered assets are licensed under CC BY-NC-ND 4.0. See the [asset notice](legal/asset-notice.md) and [CC legal code](LICENSE-CC-BY-NC-ND.txt).
 3. Third-party material remains under its applicable licenses. This scheme does not relicense another rights holder's material or change the licenses of external dependencies or Minecraft.
 4. Material not expressly included in a new grant, and previous versions, retain their effective existing permissions. A suffix, directory location, or Git author name does not by itself establish ownership.
 
