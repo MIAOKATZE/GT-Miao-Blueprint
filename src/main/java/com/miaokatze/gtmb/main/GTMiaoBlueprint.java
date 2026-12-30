@@ -30,7 +30,7 @@ import cpw.mods.fml.common.event.FMLServerStoppingEvent;
     modid = GTMiaoBlueprint.MODID,
     name = "GT-Miao-Blueprint",
     version = Tags.VERSION,
-    dependencies = "required-after:miaokatzecore@[1.0.36,);required-after:gregtech;required-after:structurelib;required-after:appliedenergistics2;required-after:modularui2;after:betterquesting")
+    dependencies = "required-after:miaokatzecore@[1.0.38,);required-after:gregtech;required-after:structurelib;required-after:appliedenergistics2;required-after:modularui2;after:betterquesting")
 public final class GTMiaoBlueprint {
 
     public static final String MODID = "gtmb";
