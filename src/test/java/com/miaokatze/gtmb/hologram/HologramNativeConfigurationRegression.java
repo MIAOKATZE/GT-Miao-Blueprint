@@ -131,6 +131,21 @@ public final class HologramNativeConfigurationRegression {
 
             Tile tile = tile();
             Controller machine = (Controller) tile.getMetaTileEntity();
+            for (int ceiling : new int[] { -1, 0, 1, 65, Integer.MAX_VALUE }) {
+                machine.setPowerPanelMaxParallel(ceiling);
+                NBTTagCompound full = new NBTTagCompound();
+                HologramNativeConfiguration.capture(tile, null, full);
+                var simulation = HologramNativeConfiguration.captureForStructure(tile);
+                if (ceiling <= 0)
+                    reject(() -> HologramNativeConfiguration.validate(full, sample), "non-positive blueprint ceiling");
+                if (ceiling == 0) {
+                    HologramNativeConfiguration.validate(simulation, sample);
+                    full.getCompoundTag(HologramNativeConfiguration.TAG)
+                        .getCompoundTag("settings")
+                        .removeTag("powerPanelMaxParallel");
+                }
+                SimpleAssert.eq(full, simulation, "only the unset ceiling is omitted from structure simulation");
+            }
             HologramNativeConfiguration.apply(tile, null, projected);
             SimpleAssert.eq(16, machine.getPowerPanelMaxParallel(), "native parallel setter");
             SimpleAssert.that(HologramNativeConfiguration.matches(tile, null, projected), "native settings read back");

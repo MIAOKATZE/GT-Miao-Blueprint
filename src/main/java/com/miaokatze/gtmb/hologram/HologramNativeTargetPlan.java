@@ -353,9 +353,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         if (!(anchor.tile() instanceof BaseMetaTileEntity original) || layout.proof() != null && !layout.proof()
             .configurationExact()) throw new IOException(HologramFormedStructure.UNAVAILABLE);
         var config = (NBTTagCompound) effective.copy();
-        var portable = new NBTTagCompound();
-        HologramNativeConfiguration.capture(original, null, portable);
-        config.setTag("siteControllerConfiguration", portable);
+        config.setTag("siteControllerConfiguration", HologramNativeConfiguration.captureForStructure(original));
         HologramNativeTargetPlan plan;
         try {
             plan = new HologramNativeTargetPlan(

@@ -233,9 +233,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (alignment != null && alignment.getExtendedFacing() != orientation
             && !alignment.checkedSetExtendedFacing(orientation)) throw new IOException("无法恢复来源控制器的朝向");
         if (carriedController && id >= 0 && controllerState != null) {
-            var portable = new NBTTagCompound();
-            HologramNativeConfiguration.capture(copy, null, portable);
-            settings.setTag("siteControllerConfiguration", portable);
+            settings.setTag("siteControllerConfiguration", HologramNativeConfiguration.captureForStructure(copy));
         }
         return new HologramLocalControllerCapture(
             copy,

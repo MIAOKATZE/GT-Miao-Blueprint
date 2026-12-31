@@ -156,8 +156,12 @@ public final class HologramNativeTopologyRegression {
     private static void checkRebuiltDefinition(sun.misc.Unsafe unsafe) throws Exception {
         var world = HologramLoadedFixtureWorld.create(unsafe, 0, 0);
         var chunks = HologramFormedMember.loadedIndex(world);
-        var base = HologramNativeTargetPlan.freshController(REBUILT, FACING);
-        var machine = (RebuildingMachine) base.getMetaTileEntity();
+        // A recovered GTSR center carries its own item data but no GT power-panel ceiling.
+        var dropped = new NBTTagCompound();
+        dropped.setIntArray("CenterModules", new int[0]);
+        var machine = (RebuildingMachine) HologramDetachedController.create(REBUILT, FACING, dropped);
+        var base = (BaseMetaTileEntity) machine.getBaseMetaTileEntity();
+        SimpleAssert.eq(0, machine.getPowerPanelMaxParallel(), "GT reads an absent item ceiling as zero");
         seed(world, chunks, 0, ANCHOR_Y, 0, GregTechAPI.sBlockMachines, 0, base);
         machine.mMachine = true;
         machine.mStructureChanged = false;
@@ -212,6 +216,7 @@ public final class HologramNativeTopologyRegression {
                     request,
                     new NBTTagCompound())) {
                     while (!preparation.advance(Long.MAX_VALUE)) {}
+                    SimpleAssert.eq(0, machine.getPowerPanelMaxParallel(), "preparation leaves the live ceiling alone");
                     if (demolition) {
                         var plan = preparation.demolition();
                         SimpleAssert.eq(

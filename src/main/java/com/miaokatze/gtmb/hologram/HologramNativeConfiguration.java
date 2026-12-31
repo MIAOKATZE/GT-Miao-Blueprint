@@ -77,7 +77,20 @@ final class HologramNativeConfiguration {
 
     private HologramNativeConfiguration() {}
 
-    /** Called only by blueprint capture, never by exact recovery capture. No paste or raw NBT load occurs here. */
+    /**
+     * A controller placed with item NBT can have no saved ceiling. GT reads that as zero.
+     * Leave the detached controller's default in place without changing stored or player-selected settings.
+     */
+    static NBTTagCompound captureForStructure(TileEntity controller) throws IOException {
+        var portable = new NBTTagCompound();
+        capture(controller, null, portable);
+        var settings = portable.getCompoundTag(TAG)
+            .getCompoundTag("settings");
+        if (settings.getInteger("powerPanelMaxParallel") == 0) settings.removeTag("powerPanelMaxParallel");
+        return portable;
+    }
+
+    /** Capture portable settings without pasting or loading the raw NBT used for exact recovery. */
     static void capture(TileEntity tile, EntityPlayer player, NBTTagCompound payload) throws IOException {
         if (!(tile instanceof IGregTechTileEntity gt) || payload == null) return;
         IMetaTileEntity machine = gt.getMetaTileEntity();

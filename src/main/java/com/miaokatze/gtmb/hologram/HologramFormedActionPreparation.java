@@ -295,8 +295,7 @@ final class HologramFormedActionPreparation implements AutoCloseable {
     }
 
     private void initialize() throws IOException {
-        var portable = new NBTTagCompound();
-        HologramNativeConfiguration.capture(controller, null, portable);
+        var portable = HologramNativeConfiguration.captureForStructure(controller);
         BaseMetaTileEntity fresh = HologramNativeTargetPlan.freshController(anchor.metaId(), layout.facing(), portable);
         fresh.xCoord = anchor.x();
         fresh.yCoord = anchor.y();
