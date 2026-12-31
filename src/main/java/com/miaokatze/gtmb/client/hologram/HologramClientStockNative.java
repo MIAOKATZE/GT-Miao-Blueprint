@@ -142,8 +142,16 @@ public final class HologramClientStockNative {
 
         boolean beginSent, stopSent, waitingForServer, detached;
 
+        boolean retiredSite() {
+            return owner.view instanceof HologramScreen screen && screen.retiredIsoSite();
+        }
+
+        boolean visible() {
+            return !retiredSite() && owner.visible.getAsBoolean();
+        }
+
         boolean canStart() {
-            return (detached ? owner.detachedBeforeStart : owner.exactBeforeStart).getAsBoolean();
+            return !retiredSite() && (detached ? owner.detachedBeforeStart : owner.exactBeforeStart).getAsBoolean();
         }
 
         Attempt(Confirmation original, Context context, Owner owner, long deadline, BooleanSupplier customBegin) {
@@ -204,8 +212,7 @@ public final class HologramClientStockNative {
         private boolean begin(Attempt attempt, long now) {
             if (active != attempt || attempt.beginSent || !attempt.canStart()) {
                 if (active == attempt) discard(attempt);
-                if (attempt.owner.visible.getAsBoolean())
-                    attempt.owner.notice.accept(projectorOr("stock.start_stale", "当前确认已变化，未开始施工。"));
+                if (attempt.visible()) attempt.owner.notice.accept(projectorOr("stock.start_stale", "当前确认已变化，未开始施工。"));
                 return false;
             }
             Confirmation issued = attempt.original;
@@ -221,7 +228,7 @@ public final class HologramClientStockNative {
                 boolean sent = attempt.customBegin != null ? attempt.customBegin.getAsBoolean() : wire.begin(issued);
                 if (!sent) {
                     discard(attempt); // Production writer returns false only before any wire send.
-                    if (attempt.owner.visible.getAsBoolean())
+                    if (attempt.visible())
                         attempt.owner.notice.accept(projectorOr("stock.server_connection", "未提交施工：服务器连接不可用。"));
                     return false;
                 }
@@ -230,7 +237,7 @@ public final class HologramClientStockNative {
                 return true;
             }
             HologramStockActionTrace.event("client.sent", issued.key(), "BEGIN");
-            if (active == attempt && !attempt.started && attempt.owner.visible.getAsBoolean()) attempt.owner.notice
+            if (active == attempt && !attempt.started && attempt.visible()) attempt.owner.notice
                 .accept(projectorOr("stock.submitted", "已提交%1$s请求，等待服务器确认。", attempt.operationLabel()));
             return true;
         }
@@ -269,10 +276,10 @@ public final class HologramClientStockNative {
                 if (reply.phase() == Phase.ACCEPTED && !attempt.stopSent
                     && attempt.placing()
                     && attempt.owner.view instanceof HologramScreen screen
-                    && attempt.owner.visible.getAsBoolean())
+                    && attempt.visible())
                     HologramAssemblyAnimation
                         .approach(attempt.key.request(), attempt.key.sequence(), screen.ui.session.state(), false);
-                attempt.owner.started.run();
+                if (!attempt.retiredSite()) attempt.owner.started.run();
             }
             int previous = attempt.placed;
             attempt.placed = reply.placed();
@@ -294,6 +301,8 @@ public final class HologramClientStockNative {
                 reply.key()
                     .request(),
                 "complete_seen");
+            // The transaction above must settle even after Esc. Never publish a retired site's result over a new one.
+            if (attempt.retiredSite()) return;
             String reason = serverReason(reply.reason());
             String status = switch (reply.phase()) {
                 case COMPLETE -> (attempt.placing()
@@ -325,7 +334,7 @@ public final class HologramClientStockNative {
                 && HologramIsoSite.owns(owner)) {
                 HologramIsoSite.rememberResult(owner, reply.phase(), status);
             } else rememberTerminal(attempt.context, reply.phase(), status, now);
-            if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice.accept(status);
+            if (attempt.visible()) attempt.owner.notice.accept(status);
             if (attempt.placed > 0 || reply.phase() == Phase.COMPLETE
                 || reply.phase() == Phase.STOPPED && attempt.placing() && !reason.isEmpty())
                 attempt.owner.terminal.accept(reply);
@@ -337,7 +346,7 @@ public final class HologramClientStockNative {
             if (attempt == null || view != null && attempt.owner.view != view) return;
             if (!attempt.beginSent && (!attempt.canStart() || now >= attempt.deadline)) {
                 discard(attempt);
-                if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice.accept(
+                if (attempt.visible()) attempt.owner.notice.accept(
                     now >= attempt.deadline ? projectorOr("stock.probe_no_confirmation", "服务器未确认支持此短请求；未发送施工指令。")
                         : projectorOr("stock.request_stale", "当前确认已变化，未发送施工指令。"));
             } else if (attempt.beginSent && now >= attempt.deadline) {
@@ -410,7 +419,7 @@ public final class HologramClientStockNative {
         private void waitForServer(Attempt attempt) {
             if (attempt.waitingForServer || attempt.stopSent) return;
             attempt.waitingForServer = true;
-            if (attempt.owner.visible.getAsBoolean())
+            if (attempt.visible())
                 attempt.owner.notice.accept(projectorOr("stock.hud_waiting", "Waiting for the server result"));
         }
 

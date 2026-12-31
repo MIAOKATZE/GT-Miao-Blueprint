@@ -2230,6 +2230,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             && observedFacingCurrent();
     }
 
+    boolean retiredIsoSite() {
+        return isoSiteBound && !HologramIsoSite.owns(this);
+    }
+
     void retireIsoSitePreview() {
         releaseHeldPlan();
         var shown = localControllerTarget;

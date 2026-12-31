@@ -995,8 +995,9 @@ final class HologramCutClient {
 
     /** FML's actual world key event also covers Escape paths that bypass opening the vanilla pause screen. */
     boolean keyInput() {
-        if (!Keyboard.isCreated() || Keyboard.getEventKey() != Keyboard.KEY_ESCAPE || !Keyboard.getEventKeyState())
-            return false;
+        if (!Keyboard.isCreated() || Keyboard.getEventKey() != Keyboard.KEY_ESCAPE
+            || !Keyboard.getEventKeyState()
+            || Keyboard.isRepeatEvent()) return false;
         if (mc().currentScreen != null && !(mc().currentScreen instanceof GuiIngameMenu)) return false;
         if (!exitLocalMode()) return false;
         if (mc().currentScreen instanceof GuiIngameMenu) mc().displayGuiScreen(null);
@@ -1004,7 +1005,7 @@ final class HologramCutClient {
     }
 
     private boolean exitLocalMode() {
-        if (!HologramCutInput.exitsMode(stage, cutMode || demolitionMode, cutSession, lockedBounds != null))
+        if (!held() || !HologramCutInput.exitsMode(stage, cutMode || demolitionMode, cutSession, lockedBounds != null))
             return false;
         exitCutMode();
         return true;

@@ -144,12 +144,12 @@ gtmb.hologram.worldGuideLocked=§eShift+right-click§r: materials · §eAlt+righ
 gtmb.hologram.worldGuideLockedTarget=Locked target %d, %d, %d
 gtmb.hologram.worldGuideLockPending=Position locked; checking with the server… Esc cancels
 gtmb.hologram.worldGuideLockFailed=Position could not be locked; adjust the preview and try again
-gtmb.hologram.worldGuideLockCancelling=Cancelling placement…
+gtmb.hologram.guide.hidePreview=§eEsc§r Hide preview and keep building
 gtmb.hologram.worldGuideJob=Construction in progress: Right-click for progress and controls
 gtmb.hologram.worldGuideAreaImport=Importing selected area: §eEsc§r cancels and retains the current draft
 gtmb.hologram.worldGuideAreaRegions=Confirmed %d add regions / %d subtract regions
 gtmb.hologram.worldGuideTarget=Air distance %d | Target %d, %d, %d | Block hit attaches; no hit floats | Alt forces floating; Alt+scroll changes distance (0=feet)
-gtmb.hologram.worldGuideAreaPaused=Area selection paused ? Hold the same projector to continue ? Esc exits selection
+gtmb.hologram.worldGuideAreaPaused=Selection paused · Hold the same projector
 gtmb.hologram.worldGuideAreaOrder=Mark either corner first · After a complete selection, Z toggles add and Alt+Z toggles subtract
 gtmb.hologram.worldGuideAreaMode=Locked mode: %s ? Mark the other corner to complete
 gtmb.hologram.worldGuideAreaMode.replace=Replace

@@ -7,6 +7,8 @@ import static com.miaokatze.gtmb.client.hologram.HologramLockedProjectionLifetim
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.Collections;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import net.minecraft.client.Minecraft;
@@ -20,6 +22,11 @@ import net.minecraft.tileentity.TileEntity;
 
 import org.junit.jupiter.api.Test;
 
+import com.miaokatze.gtmb.client.hologram.HologramOwnedPlacementProgress.CommitReceipt;
+import com.miaokatze.gtmb.client.hologram.HologramOwnedPlacementProgress.Outcome;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Reply;
 import com.miaokatze.gtmb.hologram.TestSupport;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 
@@ -193,6 +200,88 @@ public class HologramLockedProjectionLifetimeTest {
     }
 
     @Test
+    void escapeRetiresMovingAndLockedProjectionsWithoutTheOriginalTool() throws Exception {
+        for (boolean locked : new boolean[] { false, true }) {
+            var f = new Fixture();
+            set(f.local, "locked", locked);
+            set(f.local, "toolId", "not-held");
+            set(f.local, "lastAim", new int[] { 1, 64, 0 });
+            var oldLock = f.local.dockIdentity();
+            assertTrue(f.local.dismissPreview());
+            assertFalse(f.local.dismissPreview());
+            assertFalse(f.local.active());
+            assertFalse(f.local.locked());
+            assertNull(f.local.presentedAnchor());
+            assertNotSame(oldLock, f.local.dockIdentity());
+            assertNull(TestSupport.get(f.local, "source"));
+        }
+    }
+
+    @Test
+    void dismissalKeepsOnlyTheAdmittedTicketAndNeverAdvancesOrRearmsItsQueue() throws Exception {
+        for (var outcome : Outcome.values()) {
+            var f = new Fixture();
+            var local = f.local;
+            local.queue()
+                .setOthers(Collections.singletonList(local.spot()));
+            set(local, "queuedReview", true);
+            var sent = new HologramLocalPlacement.Submission(
+                f.source,
+                f.model,
+                (long) TestSupport.get(local, "lockGeneration"),
+                HologramLocalPlacement.reviewOptions());
+            var binding = new HologramOwnedPlacementProgress.Binding(f.world, f.mc.getNetHandler(), f.player, f, 0);
+            var progress = new HologramOwnedPlacementProgress();
+            var ticket = progress.begin(UUID.randomUUID(), binding, 1, () -> fail("dismissal must not cancel"), 1);
+            var other = new HologramOwnedPlacementProgress().begin(ticket.request(), binding, 2, null, 1);
+            set(local, "admitted", sent);
+            set(local, "submitting", true);
+            local.bindTransport(sent, ticket);
+            assertTrue(sent.current(local, f.mc));
+            assertTrue(local.dismissPreview());
+            assertFalse(local.dismissPreview());
+            assertFalse(local.active());
+            assertFalse(local.locked());
+            assertNull(local.worldDisplay(true));
+            assertNull(local.presentedAnchor());
+            assertTrue(
+                local.queue()
+                    .others()
+                    .isEmpty());
+            assertFalse(sent.current(local, f.mc), "the review itself cannot be reused");
+            assertTrue(sent.canSend(local, f.mc, ticket), "a deferred BEGIN still belongs to the original click");
+            assertFalse(sent.canSend(local, f.mc, other));
+            f.player.dimension++;
+            assertFalse(sent.canSend(local, f.mc, ticket));
+            f.player.dimension--;
+            set(local, "toolId", "not-held");
+            assertFalse(sent.canSend(local, f.mc, ticket));
+            local.stopped(sent, other, true);
+            assertTrue(local.submitting());
+            assertSame(ticket, local.transport(sent));
+            assertSame(f.source, TestSupport.get(local, "source"));
+            assertTrue(progress.active(ticket, binding));
+
+            int placed = outcome == Outcome.SUCCESS ? 1 : 0;
+            var receipt = new CommitReceipt(ticket.request(), 2, outcome, placed, 1 - placed, 1);
+            if (outcome == Outcome.SUCCESS || outcome == Outcome.NO_WORK) local.committed(sent, ticket, receipt, true);
+            else local.stopped(sent, ticket, outcome == Outcome.CANCELLED);
+            assertFalse(local.submitting());
+            assertFalse(local.active());
+            assertFalse(local.canRepeat());
+            assertEquals(0, local.completed());
+            assertNull(local.transport(sent));
+            assertNull(TestSupport.get(local, "source"));
+
+            var replacement = new HologramState(new NBTTagCompound());
+            set(local, "display", replacement);
+            local.committed(sent, ticket, receipt, true);
+            local.stopped(sent, ticket, true);
+            assertSame(replacement, local.display(), "late replies cannot retire a new projection");
+        }
+    }
+
+    @Test
     void deathDimensionWorldDisconnectAndRevokedReceiptBeatPendingReview() throws Exception {
         for (int reason = 0; reason < 5; reason++) {
             var f = new Fixture();
@@ -264,11 +353,82 @@ public class HologramLockedProjectionLifetimeTest {
             if (oldMachines == null) gregtech.api.GregTechAPI.sBlockMachines = net.minecraft.init.Blocks.iron_block;
             checkSite(f, false);
             checkSite(f, true);
+            dismissedJob(f, Phase.COMPLETE);
+            dismissedJob(f, Phase.STOPPED);
+            dismissedJob(f, Phase.REFUSED);
             checkRepeat(f);
         } finally {
             gregtech.api.GregTechAPI.sBlockCasings12 = oldCasing;
             gregtech.api.GregTechAPI.sBlockMachines = oldMachines;
             singleton.set(null, oldClient);
+        }
+    }
+
+    private static void dismissedJob(Fixture f, Phase outcome) throws Exception {
+        var selected = TestSupport.field(HologramIsoSite.class, "active");
+        var previousSite = selected.get(null);
+        var tasks = (HologramTaskOwner) TestSupport.field(HologramBackgroundTasks.class, "OWNER")
+            .get(null);
+        var priorToken = TestSupport.get(tasks, "token");
+        var screen = blank(HologramScreen.class);
+        set(screen, "mc", f.mc);
+        set(screen, "isoSiteBound", true);
+        var site = blank(HologramIsoSite.class);
+        set(site, "screen", screen);
+        set(site, "lifetime", new HologramLockedProjectionLifetime());
+        var context = HologramClientStockNative.context(f.mc);
+        set(site, "context", context);
+        var commands = new java.util.ArrayList<Command>();
+        var flow = HologramStockNativeClientRegression.flow(commands, true);
+        var request = HologramStockNativeClientRegression.flowIntent(11);
+        var callbacks = new java.util.ArrayList<String>();
+        var owner = new HologramClientStockNative.Owner(
+            screen,
+            () -> true,
+            () -> true,
+            callbacks::add,
+            reply -> callbacks.add("refresh"),
+            () -> true,
+            () -> callbacks.add("start"));
+        try {
+            selected.set(null, site);
+            assertTrue(flow.submit(request, context, owner, 0));
+            callbacks.clear();
+            f.world.loaded = false;
+            f.player.inventory.mainInventory[0] = null;
+            set(tasks, "token", 1L);
+            assertTrue(HologramBackgroundTasks.busy());
+            assertSame(HologramIsoSite.Presence.UNLOADED, site.presence(f.mc));
+            assertTrue(HologramIsoSite.dismiss());
+            assertTrue(flow.pendingHere(context));
+            assertFalse(
+                flow.worldStatus(context, 1)
+                    .isEmpty());
+            assertEquals(java.util.Collections.singletonList(Command.BEGIN), commands);
+            var replacement = blank(HologramIsoSite.class);
+            set(replacement, "screen", blank(HologramScreen.class));
+            selected.set(null, replacement);
+            if (outcome != Phase.REFUSED)
+                flow.receive(new Reply(request.key(), Phase.ACCEPTED, 0, ""), context.handler(), context, 2);
+            if (outcome == Phase.STOPPED) assertTrue(flow.cancelHere(context, 3));
+            var result = new Reply(request.key(), outcome, outcome == Phase.REFUSED ? 0 : 1, "");
+            flow.receive(result, context.handler(), context, 4);
+            flow.receive(result, context.handler(), context, 5);
+            assertFalse(flow.pendingHere(context));
+            assertTrue(
+                flow.worldStatus(context, 5)
+                    .isEmpty());
+            assertSame(replacement, selected.get(null));
+            assertTrue(callbacks.isEmpty());
+            assertEquals(
+                outcome == Phase.STOPPED ? java.util.Arrays.asList(Command.BEGIN, Command.STOP)
+                    : java.util.Collections.singletonList(Command.BEGIN),
+                commands);
+            assertFalse(flow.submit(request, context, owner, 6), "retired site cannot start another job");
+        } finally {
+            selected.set(null, previousSite);
+            set(tasks, "token", priorToken);
+            f.world.loaded = true;
         }
     }
 

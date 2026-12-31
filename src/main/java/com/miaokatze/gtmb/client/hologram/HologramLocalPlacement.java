@@ -569,8 +569,12 @@ final class HologramLocalPlacement {
         return continuousController != null;
     }
 
-    void cancel() {
-        clear();
+    /** Dismissing a ghost never cancels an admitted construction, including a pending remote BEGIN. */
+    boolean dismissPreview() {
+        if (!active()) return false;
+        if (admitted == null) clear();
+        else releasePreview();
+        return true;
     }
 
     void quick() {
@@ -660,7 +664,8 @@ final class HologramLocalPlacement {
                 transportTicket = null;
                 submitting = false;
                 lockGeneration++;
-                prepareNext(); // A failed/expired remote PREPARE has no live task to send a later BEGIN.
+                if (display == null) clear();
+                else prepareNext(); // A failed/expired remote PREPARE has no live task to send a later BEGIN.
             }
         }
     }
@@ -690,12 +695,16 @@ final class HologramLocalPlacement {
 
     private boolean takeSettlement(Submission submission) {
         if (submission == null) return false;
-        // A receipt may outlive its modal (or layout notification). Only installation/cancellation/replacement
-        // may detach the admitted attempt; two attempts for the same file/coordinates are still different.
+        // Admitted attempts outlive their preview. Never settle by matching file or coordinates alone.
         if (admitted != null ? !ownsRequest(submission) : !submission.owns(this)) return false;
         admitted = null;
         transportTicket = null;
         submitting = false;
+        if (display == null) {
+            // Transport has settled. Release its source without preparing, repeating or advancing a sibling.
+            clear();
+            return false;
+        }
         lockGeneration++;
         return true;
     }
@@ -801,8 +810,17 @@ final class HologramLocalPlacement {
         }
 
         boolean current(HologramLocalPlacement owner, Minecraft client) {
-            return owns(owner) && owner.locked
-                && owner.currentContext(client)
+            return owns(owner) && owner.locked && validContext(owner, client);
+        }
+
+        // An accepted click can precede file preparation. Only its original ticket can send after dismissal.
+        boolean canSend(HologramLocalPlacement owner, Minecraft client, Ticket ticket) {
+            if (ticket == null || owner.transport(this) != ticket) return false;
+            return owner.display == null ? validContext(owner, client) : current(owner, client);
+        }
+
+        private boolean validContext(HologramLocalPlacement owner, Minecraft client) {
+            return owner.currentContext(client)
                 && (owner.toolId.isEmpty() && owner.unlinkedTool == null || owner.holdsStartingTool(client))
                 && display.data.getInteger("dimension") == client.thePlayer.dimension;
         }
@@ -845,15 +863,11 @@ final class HologramLocalPlacement {
     void clear() {
         admitted = null;
         transportTicket = null;
-        completed = 0;
-        parked = repeatRevoked = queuedReview = false;
+        submitting = false;
+        repeatRevoked = false;
         reviewedSources = 0;
-        queue.setOthers(java.util.Collections.emptyList());
-        if (display != null) HologramRenderer.releaseWorldFor(display);
+        releasePreview();
         retireSource();
-        display = null;
-        layerIdentity = null;
-        continuousController = null;
         toolId = "";
         toolSlot = -1;
         unlinkedTool = null;
@@ -862,7 +876,16 @@ final class HologramLocalPlacement {
         library = null;
         world = connection = player = null;
         dimension = 0;
-        locked = submitting = false;
+    }
+
+    private void releasePreview() {
+        completed = 0;
+        parked = queuedReview = locked = false;
+        queue.setOthers(java.util.Collections.emptyList());
+        if (display != null) HologramRenderer.releaseWorldFor(display);
+        display = null;
+        layerIdentity = null;
+        continuousController = null;
         lifetime.end();
         lockGeneration++;
         anchor = null;

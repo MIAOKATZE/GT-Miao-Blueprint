@@ -239,8 +239,9 @@ final class HologramIsoSite {
         return active != null && idleInput() && !HologramLibraryClient.INSTANCE.quickInProgress();
     }
 
+    /** Esc releases only the client preview. Reach, the selected slot and jobs govern interaction, not release. */
     static boolean dismiss() {
-        if (!ownsGuide()) return false;
+        if (active == null) return false;
         clear(false);
         return true;
     }

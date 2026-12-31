@@ -219,7 +219,8 @@ public final class HologramClientRemoteNativePlacement {
 
         void sendBegin() {
             if (!preparedRequestSent || begin == null || beginSent || retired || cancelled) return;
-            if (!source.current() || !version.getAsBoolean()) {
+            if (!source.canSend(HologramLocalPlacement.INSTANCE, Minecraft.getMinecraft(), ticket)
+                || !version.getAsBoolean()) {
                 cancel();
                 finish(Outcome.CANCELLED, 0, 0, 0, "已取消或保存版本已改变");
                 return;

@@ -421,6 +421,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         if (event > 0 && escapeKeyDown && event == consumedEscapeNanos) return;
         escapeKeyDown = true;
         consumedEscapeNanos = event;
+        if (HologramChoicePanel.INSTANCE.key((char) 0, Keyboard.KEY_ESCAPE)) return;
         if (HologramHatchTrayModel.WORLD.armed()) {
             HologramHatchTrayModel.WORLD.cancel();
             return;
@@ -865,11 +866,11 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             || !Keyboard.isCreated()
             || !Keyboard.getEventKeyState()
             || Keyboard.isRepeatEvent()) return false;
-        if (HologramChoicePanel.INSTANCE.key(Keyboard.getEventCharacter(), keyCode)) return false;
         if (keyCode == Keyboard.KEY_ESCAPE) {
             escapeFromKey();
             return false;
         }
+        if (HologramChoicePanel.INSTANCE.key(Keyboard.getEventCharacter(), keyCode)) return false;
         if (transitioning()) return false;
         int modifiers = HologramKeyBindings.modifiers();
         if (fieldKey(keyCode)) queuedField = true;

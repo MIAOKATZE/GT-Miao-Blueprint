@@ -219,6 +219,16 @@ final class HologramLocalControllerGhost {
         if (current != null && current.ownedBy(request)) clear();
     }
 
+    static boolean retained() {
+        return current != null;
+    }
+
+    static boolean dismiss() {
+        if (current == null) return false;
+        clear();
+        return true;
+    }
+
     static void clear() {
         if (current == null) return;
         HologramRenderer.releaseWorldFor(current.target);

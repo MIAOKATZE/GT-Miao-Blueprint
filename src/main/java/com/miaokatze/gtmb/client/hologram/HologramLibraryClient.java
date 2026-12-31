@@ -840,7 +840,9 @@ final class HologramLibraryClient {
     }
 
     private boolean quickScreenAllowed(Minecraft mc) {
-        return mc.currentScreen == null || mc.currentScreen instanceof HologramPlacementLoadingScreen
+        return mc.currentScreen == null
+            || com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks.isAutomaticPauseScreen()
+            || mc.currentScreen instanceof HologramPlacementLoadingScreen
             || mc.currentScreen instanceof HologramScreen && HologramBackgroundTasks.libraryTask();
     }
 
@@ -2702,7 +2704,8 @@ final class HologramLibraryClient {
         retainDisplaySource(source);
         if (placement) {
             Minecraft mc = Minecraft.getMinecraft();
-            if (mc.theWorld == null || mc.thePlayer == null
+            if (HologramLocalPlacement.INSTANCE.submitting() || mc.theWorld == null
+                || mc.thePlayer == null
                 || mc.theWorld != libraryWorld
                 || mc.getNetHandler() != libraryConnection
                 || !mc.thePlayer.getUniqueID()
@@ -3047,7 +3050,8 @@ final class HologramLibraryClient {
                 main(() -> {
                     try {
                         Minecraft client = Minecraft.getMinecraft();
-                        if (token != carriedRequest || client.theWorld != expectedWorld
+                        if (token != carriedRequest || HologramLocalPlacement.INSTANCE.submitting()
+                            || client.theWorld != expectedWorld
                             || client.getNetHandler() != expectedConnection
                             || client.thePlayer == null
                             || !expectedActor.equals(client.thePlayer.getUniqueID())

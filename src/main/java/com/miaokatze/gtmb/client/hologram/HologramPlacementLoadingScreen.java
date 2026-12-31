@@ -24,10 +24,15 @@ final class HologramPlacementLoadingScreen extends HologramMuiScreen {
     @Override
     protected boolean muiKey(char character, int key) {
         if (key != Keyboard.KEY_ESCAPE) return false;
-        if (!HologramBackgroundTasks.cancelOwnedPlacement(owned)) HologramBackgroundTasks.leaveOwnedPlacement(owned);
-        Minecraft.getMinecraft()
-            .displayGuiScreen(null);
+        leave();
         return true;
+    }
+
+    private void leave() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.currentScreen != this) return;
+        HologramBackgroundTasks.leaveOwnedPlacement(owned);
+        mc.displayGuiScreen(null);
     }
 
     private String placementStatus() {
@@ -60,17 +65,14 @@ final class HologramPlacementLoadingScreen extends HologramMuiScreen {
             readings.pos(168, 42)
                 .size(250, 70));
         panel().child(
-            HologramMuiTheme.primaryButton(
-                () -> text(HologramBackgroundTasks.ownedPlacementContinuing(owned) ? "background" : "return"),
-                214,
-                126,
-                204,
-                24,
-                () -> {
-                    HologramBackgroundTasks.leaveOwnedPlacement(owned);
-                    Minecraft.getMinecraft()
-                        .displayGuiScreen(null);
-                })
+            HologramMuiTheme
+                .primaryButton(
+                    () -> text(HologramBackgroundTasks.ownedPlacementContinuing(owned) ? "background" : "return"),
+                    214,
+                    126,
+                    204,
+                    24,
+                    this::leave)
                 .name("placement-background"));
     }
 

@@ -386,7 +386,11 @@ public final class HologramClient {
     /** Local geometry owns its gestures throughout selection and placement. */
     static boolean blueprintInputBusy() {
         return localArea != null || HologramLocalPlacement.INSTANCE.activeHeld()
-            || state != null && HologramCutInput.blueprintBusy(state.data);
+            || state != null
+                && (!pendingPositionLock.dismissed(state.data) || state.data.getBoolean("capturePending")
+                    || state.data.getInteger("job") == 1
+                    || state.data.getInteger("job") == 2)
+                && HologramCutInput.blueprintBusy(state.data);
     }
 
     static boolean cameraEligible() {
@@ -475,7 +479,8 @@ public final class HologramClient {
             return HologramLocalPlacement.INSTANCE.locked() ? HologramWorldFlow.Stage.LOCKED
                 : HologramWorldFlow.Stage.MOVING;
         if (localArea != null) return HologramWorldFlow.Stage.AREA;
-        if (state != null && pendingPositionLock.cancelling(state.data)) return HologramWorldFlow.Stage.WORKSPACE;
+        if (state != null && pendingPositionLock.dismissed(state.data))
+            return HologramWorldFlow.stage(false, false, false, false, state.data.getInteger("job"));
         if (positionLockPending(state)) return HologramWorldFlow.Stage.LOCKED;
         return state == null ? HologramWorldFlow.Stage.WORKSPACE
             : HologramWorldFlow.stage(
@@ -530,6 +535,7 @@ public final class HologramClient {
             && mc.theWorld == snapshotWorld
             && state != null
             && mc.thePlayer.dimension == state.data.getInteger("dimension")
+            && !pendingPositionLock.dismissed(state.data)
             && (state.data.getBoolean("areaSelecting") || state.data.getBoolean("areaImporting"));
     }
 
@@ -619,10 +625,6 @@ public final class HologramClient {
                 : alt ? HologramWorldFlow.Gesture.ALT_RIGHT : HologramWorldFlow.Gesture.RIGHT);
         if (intent == HologramWorldFlow.Intent.NONE) return;
         if (!usePressFence.consume()) return;
-        if (state != null && pendingPositionLock.cancelling(state.data)) {
-            positionLockNotice(text("worldGuideLockCancelling", "Cancelling placement…"));
-            return;
-        }
         if (positionLockPending(state)) {
             positionLockNotice(text("worldGuideLockPending", "Position locked; checking with the server… Esc cancels"));
             return;
@@ -738,7 +740,7 @@ public final class HologramClient {
     private String nudgeInputSession = "";
     private final HologramInputContext inputContext = new HologramInputContext();
     private boolean inputScreenChanged;
-    private long cameraEscapeKeyTime = Long.MIN_VALUE;
+    private long worldEscapeKeyTime = Long.MIN_VALUE;
 
     /** Area/cut handlers run first. The remaining world clicks use the same orthographic target. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -1180,6 +1182,7 @@ public final class HologramClient {
             }
         }
         h = h * 31L + (localPlacementActive ? 1L : 0L);
+        h = h * 31L + (hasPreview() ? 1L : 0L);
         h = h * 31L + HologramIsoSite.guideState()
             .ordinal();
         h = h * 31L + (controlHeld() ? 1 : 0);
@@ -1236,7 +1239,7 @@ public final class HologramClient {
             h = h * 31L + state.data.getString("selectedPresetId")
                 .hashCode();
             h = h * 31L + (positionLockPending(state) ? 1L : 0L);
-            h = h * 31L + (pendingPositionLock.cancelling(state.data) ? 1L : 0L);
+            h = h * 31L + (pendingPositionLock.dismissed(state.data) ? 1L : 0L);
             if (stage == HologramWorldFlow.Stage.LOCKED) {
                 int[] locked = positionLockPending(state) ? pendingPositionLock.anchor() : null;
                 if (locked != null) {
@@ -1428,6 +1431,11 @@ public final class HologramClient {
         HologramWorldGuide.draw(hudLines, event.resolution, placement, phase);
     }
 
+    private static boolean hasPreview() {
+        return HologramIsoSite.hasTarget() || HologramLocalPlacement.INSTANCE.active()
+            || HologramLocalControllerGhost.retained();
+    }
+
     private static void populateAreaGuide(Minecraft mc, net.minecraft.client.gui.ScaledResolution resolution,
         HologramClientStockNative.Context stockContext, HologramClientStockNative.Flow stock, boolean pending, long now,
         boolean projector, boolean isometric, boolean localPlacementActive, boolean bgBusy,
@@ -1439,6 +1447,7 @@ public final class HologramClient {
                 && ((stockContext != null && stock.pendingHere(stockContext))
                     || HologramBackgroundTasks.ownedPlacementTask()))
                 lines.add(text("worldGuideStopPlacement", "Shift + right-click: stop placement"));
+            if (projector && !isometric && hasPreview()) lines.add(text("guide.hidePreview", "Esc: hide preview"));
             return;
         }
         if (mc.currentScreen != null) return;
@@ -1505,18 +1514,13 @@ public final class HologramClient {
                 + HologramLibraryClient.bytes(HologramLibraryClient.INSTANCE.progressBytes())
                 + " / "
                 + HologramLibraryClient.bytes(HologramLibraryClient.INSTANCE.totalBytes()));
-        if (state != null && pendingPositionLock.cancelling(state.data) && projector)
-            lines.add(text("worldGuideLockCancelling", "Cancelling placement…"));
         if (stage == HologramWorldFlow.Stage.WORKSPACE) {
-            if (projector && !HologramLibraryClient.INSTANCE.quickInProgress()
-                && (state == null || !pendingPositionLock.cancelling(state.data))) idleGuide(lines);
+            if (projector && !HologramLibraryClient.INSTANCE.quickInProgress()) idleGuide(lines);
             return;
         }
-        if (stage == HologramWorldFlow.Stage.AREA && areaWorldContext() && !areaProjectorWorld()) {
-            lines.add(
-                text(
-                    "worldGuideAreaPaused",
-                    "Area selection paused · Hold the same projector to continue · Esc exits selection"));
+        if (stage == HologramWorldFlow.Stage.AREA && (localArea != null || areaWorldContext())
+            && !areaProjectorWorld()) {
+            lines.add(text("worldGuideAreaPaused", "Selection paused · Hold the same projector"));
             return;
         }
         if (areaSelection != null) {
@@ -1842,7 +1846,7 @@ public final class HologramClient {
     public void cutWorldKey(InputEvent.KeyInputEvent event) {
         if (!worldInputFocused()) return;
         if (escapePressed()) {
-            if (cameraEscapeKeyTime == Keyboard.getEventNanoseconds()) return;
+            if (worldEscapeKeyTime == Keyboard.getEventNanoseconds()) return;
             if (HologramIsometricCamera.INSTANCE.active()) {
                 HologramIsometricCamera.INSTANCE.escapeFromKey();
                 return;
@@ -1890,7 +1894,7 @@ public final class HologramClient {
         if (event.gui instanceof GuiIngameMenu && (camera.active() || camera.transitioning())) {
             if (worldInputFocused() && escapePressed()) {
                 // Forge publishes GuiOpenEvent before FML's non-cancelable KeyInputEvent for the same Escape.
-                cameraEscapeKeyTime = Keyboard.getEventNanoseconds();
+                worldEscapeKeyTime = Keyboard.getEventNanoseconds();
                 if (camera.active()) camera.escapeFromKey();
                 event.setCanceled(true);
             } else if (camera.active()) camera.close();
@@ -1899,45 +1903,33 @@ public final class HologramClient {
         }
         if (event.gui != null && camera.active() && !camera.keepsGui(event.gui)) camera.close();
         previewDistance.sync(false, null, "");
+        // Only a physical world Escape owns a preview. Programmatic menus must never stop work.
+        if (!(event.gui instanceof GuiIngameMenu) || !worldInputFocused() || !escapePressed()) return;
+        worldEscapeKeyTime = Keyboard.getEventNanoseconds();
         if (HologramCutClient.INSTANCE.escape(event)) return;
-        if (event.gui instanceof GuiIngameMenu && projectorWorld() && HologramIsoSite.dismiss()) {
+        // Retained previews can outlive reach, the held slot and even the server response.
+        // Consume one layer only. A second press must be able to reach the vanilla menu.
+        if (HologramLibraryClient.INSTANCE.cancelQuickPlacement() || HologramIsoSite.dismiss()
+            || HologramLocalPlacement.INSTANCE.dismissPreview()
+            || HologramLocalControllerGhost.dismiss()) {
+            invalidateHudCache();
             event.setCanceled(true);
             return;
         }
-        if (event.gui instanceof GuiIngameMenu && projectorWorld()
-            && HologramLocalPlacement.INSTANCE.activeHeld()
-            && !HologramLocalPlacement.INSTANCE.submitting()) {
-            HologramLocalPlacement.INSTANCE.cancel();
-            event.setCanceled(true);
+        if (localArea != null) {
+            // A parked selection belongs to the original tool. Its discard dialog would be inoperable.
+            if (localAreaContext() && !HologramBackgroundTasks.busy()) requestAreaDiscard(event);
             return;
         }
-        if (HologramBackgroundTasks.busy()) return;
-        if (event.gui instanceof GuiIngameMenu && projectorWorld()
-            && HologramLibraryClient.INSTANCE.cancelQuickPlacement()) {
-            HologramWorldFlow.Intent pendingIntent = HologramWorldFlow
-                .intent(worldStage(), HologramWorldFlow.Gesture.ESCAPE);
-            if (state == null || pendingIntent != HologramWorldFlow.Intent.CANCEL_AREA
-                && pendingIntent != HologramWorldFlow.Intent.CANCEL_PLACEMENT) {
-                event.setCanceled(true);
-                return;
-            }
-        }
-        if (event.gui instanceof GuiIngameMenu && localArea != null) {
-            requestAreaDiscard(event);
-            return;
-        }
-        if (!(event.gui instanceof GuiIngameMenu) || state == null || !areaWorldContext() && !projectorWorld()) return;
+        if (state == null) return;
         HologramWorldFlow.Intent intent = HologramWorldFlow.intent(worldStage(), HologramWorldFlow.Gesture.ESCAPE);
-        if (intent != HologramWorldFlow.Intent.CANCEL_AREA && intent != HologramWorldFlow.Intent.CANCEL_PLACEMENT)
-            return;
         if (intent == HologramWorldFlow.Intent.CANCEL_AREA) {
-            requestAreaDiscard(event);
-            return;
+            if (areaProjectorWorld() && !HologramBackgroundTasks.busy() && !state.data.getBoolean("areaImporting"))
+                requestAreaDiscard(event);
+        } else if (intent == HologramWorldFlow.Intent.CANCEL_PLACEMENT) {
+            event.setCanceled(true);
+            worldAction("cancelVirtualPlacement");
         }
-        event.setCanceled(true);
-        if (intent == HologramWorldFlow.Intent.CANCEL_PLACEMENT)
-            dismissRootView(state.session, state.data.getLong("uiSequence"));
-        worldAction(intent == HologramWorldFlow.Intent.CANCEL_AREA ? "cancelAreaSelection" : "cancelVirtualPlacement");
     }
 
     /** This is reached only after camera/placement Escape layers have had their turn. */
@@ -2032,7 +2024,8 @@ public final class HologramClient {
     }
 
     static void worldAction(String action) {
-        if (HologramBackgroundTasks.busy()) return;
+        boolean exitPlacement = "cancelVirtualPlacement".equals(action);
+        if (!exitPlacement && HologramBackgroundTasks.busy()) return;
         if ("finishAreaSelection".equals(action)) {
             if (localArea == null || !localAreaContext() || localAreaFinishing || localArea.continuousActive()) return;
             Minecraft mc = Minecraft.getMinecraft();
@@ -2048,7 +2041,7 @@ public final class HologramClient {
             }
             return;
         }
-        if ("cancelAreaSelection".equals(action)) {
+        if ("cancelAreaSelection".equals(action) && localArea != null) {
             pauseUnsubmittedLocalAreaFinish();
             localArea = null;
             localAreaView = null;
@@ -2060,9 +2053,25 @@ public final class HologramClient {
             request.setString("session", state.session);
             request.setLong("planRevision", state.data.getLong("planRevision"));
         }
-        if ("cancelVirtualPlacement".equals(action)) pendingPositionLock.cancel(request);
+        boolean dismiss = exitPlacement || "cancelAreaSelection".equals(action);
+        if (dismiss) {
+            if (state == null || state.session.isEmpty()) return;
+            dismissRootView(state.session, state.data.getLong("uiSequence"));
+            pendingPositionLock.cancel(request);
+            HologramRenderer.releaseWorldFor(state);
+            invalidateHudCache();
+            if (!projectorWorld() || HologramBackgroundTasks.busy()
+                || !state.data.getString("executionRequestId")
+                    .isEmpty())
+                return;
+        }
         HologramClient.stampSemanticRevision(request);
-        HologramNetwork.sendAction(request);
+        try {
+            HologramNetwork.sendAction(request);
+        } catch (RuntimeException failure) {
+            if (!dismiss) throw failure;
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Preview closed locally while disconnected", failure);
+        }
     }
 
     public static void beginAreaSelection() {
@@ -2931,9 +2940,10 @@ public final class HologramClient {
         state = next;
         projectionLifetime.observe(state);
         HologramBackgroundTasks.snapshot(next);
-        if ("blueprintPlacement".equals(nbt.getString("openPurpose"))) HologramScreen.rememberBlueprintPlacement(next);
         Minecraft mc = Minecraft.getMinecraft();
         snapshotWorld = mc.theWorld;
+        if (pendingPositionLock.dismissed(nbt)) return;
+        if ("blueprintPlacement".equals(nbt.getString("openPurpose"))) HologramScreen.rememberBlueprintPlacement(next);
         if ((HologramIsometricCamera.INSTANCE.active() || HologramFieldScreen.retainsSite())
             && (mc.currentScreen instanceof HologramIsoMaterialReviewScreen
                 || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen))
@@ -3196,7 +3206,7 @@ public final class HologramClient {
             clearProjection();
             return;
         }
-        if (pendingPositionLock.cancelling(state.data)) return;
+        if (pendingPositionLock.dismissed(state.data)) return;
         if (localSelection == null && state.data.getBoolean("areaSelecting"))
             HologramAreaOverlay.render(state, event.partialTicks);
         if (!worldPreview || !serverVisible) return;

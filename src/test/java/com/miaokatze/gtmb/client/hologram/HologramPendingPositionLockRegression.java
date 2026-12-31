@@ -53,17 +53,48 @@ final class HologramPendingPositionLockRegression {
         lock.cancel(cancel);
         SimpleAssert.eq(sequence, cancel.getLong("positionLockSequence"), "Escape correlates the in-flight lock");
         SimpleAssert.eq(sequence, cancel.getLong("uiSequence"), "busy cancellation replies retain the lock identity");
-        SimpleAssert.that(!lock.pending(state) && lock.cancelling(state), "Escape clears lock and fences stale ACK");
+        SimpleAssert.that(!lock.pending(state) && lock.dismissed(state), "Escape clears lock and fences stale ACK");
         lock.snapshot(state("lock", 9, sequence));
-        SimpleAssert.that(lock.cancelling(state), "late moved lock ACK cannot resurrect a cancelled preview");
+        SimpleAssert.that(lock.dismissed(state), "late moved lock ACK cannot resurrect a cancelled preview");
         NBTTagCompound cancelled = state("lock", 9, sequence);
         cancelled.setBoolean("virtualPlacement", false);
         lock.snapshot(cancelled);
-        SimpleAssert.that(!lock.cancelling(state), "cancel authority ACK releases its visual fence");
+        SimpleAssert.that(!lock.dismissed(state), "cancel authority ACK releases its visual fence");
         lock.begin(state, target, -1, request);
         lock.clear();
-        SimpleAssert.that(!lock.pending(state) && !lock.cancelling(state), "world teardown drops all local intent");
+        SimpleAssert.that(!lock.pending(state) && !lock.dismissed(state), "world teardown drops all local intent");
+        abandonedReplies();
         clientRenderBinding();
+    }
+
+    private static void abandonedReplies() {
+        for (boolean pending : new boolean[] { false, true }) {
+            for (boolean reject : new boolean[] { false, true }) {
+                HologramPendingPositionLock lock = new HologramPendingPositionLock();
+                NBTTagCompound view = state("old", 7, 12);
+                if (pending) lock.begin(view, new int[] { 1, 2, 3 }, 12, new NBTTagCompound());
+                NBTTagCompound close = new NBTTagCompound();
+                close.setString("session", "old");
+                lock.cancel(close);
+                SimpleAssert
+                    .that(lock.dismissed(view), "even an acknowledged placement closes before the server answers");
+                if (reject) lock.rejected(state("old", 7, 13));
+                for (long reply : new long[] { 12, 13, 14, 14 }) {
+                    NBTTagCompound delayed = state("old", 8, reply);
+                    delayed.setBoolean("virtualLocked", true);
+                    lock.snapshot(delayed);
+                    SimpleAssert.that(
+                        lock.dismissed(delayed) && !lock.pending(delayed),
+                        "late and duplicate ACKs cannot retake world input");
+                    SimpleAssert.that(delayed.getBoolean("virtualLocked"), "the server snapshot stays intact");
+                }
+                NBTTagCompound fresh = state("new", 0, 1);
+                lock.snapshot(fresh);
+                SimpleAssert.that(
+                    !lock.dismissed(fresh) && lock.begin(fresh, new int[3], 1, new NBTTagCompound()),
+                    "a fresh placement is independent of the retired request");
+            }
+        }
     }
 
     private static void clientRenderBinding() {

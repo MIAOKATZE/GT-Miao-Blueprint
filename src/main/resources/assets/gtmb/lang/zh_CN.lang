@@ -144,12 +144,12 @@ gtmb.hologram.worldGuideLocked=§eShift+右击§r核对材料 · §eAlt+右击§
 gtmb.hologram.worldGuideLockedTarget=锁定目标 %d, %d, %d
 gtmb.hologram.worldGuideLockPending=位置已锁定，正在核对… Esc 取消放置
 gtmb.hologram.worldGuideLockFailed=位置锁定失败；请调整预览后重试
-gtmb.hologram.worldGuideLockCancelling=正在取消放置…
+gtmb.hologram.guide.hidePreview=§eEsc§r 收起投影，施工继续
 gtmb.hologram.worldGuideJob=正在施工 · 右击查看进度与操作
 gtmb.hologram.worldGuideAreaImport=正在导入框选区域 · §eEsc§r 取消，当前蓝图保留
 gtmb.hologram.worldGuideAreaRegions=已确认 %d 个加选区域 / %d 个减选区域
 gtmb.hologram.worldGuideTarget=悬空距离 %d 格 · 目标 %d, %d, %d · 命中方块定位／无命中悬空 · Alt强制悬空＋滚轮调距（0=脚下）
-gtmb.hologram.worldGuideAreaPaused=区域框选已暂停 · 拿回同一把投影仪继续 · Esc 退出框选
+gtmb.hologram.worldGuideAreaPaused=框选已暂停 · 拿回原投影仪继续
 gtmb.hologram.worldGuideAreaOrder=两角可任意顺序标定 · 首次完整选择后，Z 切换加选，Alt+Z 切换减选
 gtmb.hologram.worldGuideAreaMode=本次模式已锁定：%s · 标定另一角完成
 gtmb.hologram.worldGuideAreaMode.replace=替换

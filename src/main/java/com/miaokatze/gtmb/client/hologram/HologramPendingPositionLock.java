@@ -11,12 +11,13 @@ final class HologramPendingPositionLock {
     private final HologramUiTicket ticket = new HologramUiTicket();
     private String session = "", issuedSession = "";
     private long revision = -1, issuedSequence = -1;
-    private String cancellingSession = "";
-    private long cancellingSequence = -1;
+    private String dismissedSession = "";
+    private long cancelTicket = -1;
+    private boolean dismissedArea;
     private int x, y, z;
 
     boolean begin(NBTTagCompound state, int[] anchor, long watermark, NBTTagCompound request) {
-        if (pending(state) || cancelling(state)) return false;
+        if (pending(state) || dismissed(state)) return false;
         String nextSession = state.getString("session");
         if (!issuedSession.equals(nextSession)) issuedSequence = -1;
         issuedSession = session = nextSession;
@@ -48,11 +49,12 @@ final class HologramPendingPositionLock {
     }
 
     void snapshot(NBTTagCompound state) {
-        if (cancellingSequence >= 0
-            && (!cancellingSession.equals(state.getString("session")) || !state.getBoolean("virtualPlacement")
-                || state.getLong("uiSequence") > cancellingSequence)) {
-            cancellingSession = "";
-            cancellingSequence = -1;
+        // A later lock ACK (even with a higher UI watermark) still belongs to the abandoned view.
+        if (!dismissedSession.isEmpty() && (!dismissedSession.equals(state.getString("session"))
+            || !state.getBoolean(dismissedArea ? "areaSelecting" : "virtualPlacement")
+            || state.getBoolean("cancelled"))) {
+            dismissedSession = "";
+            cancelTicket = -1;
         }
         if (ticket.sequence() < 0) return;
         if (!pending(state) || !state.getBoolean("virtual")
@@ -63,10 +65,11 @@ final class HologramPendingPositionLock {
     }
 
     boolean rejected(NBTTagCompound event) {
-        if (event.hasKey("uiSequence", 4) && cancellingSequence >= 0
-            && cancellingSession.equals(event.getString("session"))
-            && cancellingSequence == event.getLong("uiSequence")) {
-            clear();
+        if (event.hasKey("uiSequence", 4) && cancelTicket >= 0
+            && dismissedSession.equals(event.getString("session"))
+            && cancelTicket == event.getLong("uiSequence")) {
+            // Refusing a wire request cannot restore an already closed local view.
+            cancelTicket = -1;
             return true;
         }
         return event.hasKey("uiSequence", 4)
@@ -74,9 +77,11 @@ final class HologramPendingPositionLock {
     }
 
     void cancel(NBTTagCompound request) {
-        if (ticket.sequence() >= 0) {
-            cancellingSession = session;
-            cancellingSequence = ticket.sequence();
+        dismissedArea = "cancelAreaSelection".equals(request.getString("action"));
+        dismissedSession = request.getString("session");
+        if (dismissedSession.isEmpty()) dismissedSession = session;
+        cancelTicket = ticket.sequence();
+        if (!dismissedArea && cancelTicket >= 0 && dismissedSession.equals(session)) {
             request.setLong("positionLockSequence", ticket.sequence());
             request.setLong("uiSequence", ticket.sequence());
         }
@@ -85,13 +90,13 @@ final class HologramPendingPositionLock {
         revision = -1;
     }
 
-    boolean cancelling(NBTTagCompound state) {
-        return cancellingSequence >= 0 && state != null && cancellingSession.equals(state.getString("session"));
+    boolean dismissed(NBTTagCompound state) {
+        return !dismissedSession.isEmpty() && state != null && dismissedSession.equals(state.getString("session"));
     }
 
     void clear() {
-        cancellingSession = "";
-        cancellingSequence = -1;
+        dismissedSession = "";
+        cancelTicket = -1;
         ticket.clear();
         session = "";
         revision = -1;
