@@ -42,15 +42,12 @@ final class HologramIsoSiteOverlay {
             GL11.glDepthMask(false);
             if (diff) {
                 var pins = site.difference.shown;
+                // Conflict and unknown outlines already follow the mesh layer and assembly mask.
                 GL11.glLineWidth(1.5f);
-                for (int i = 0; i < pins.xyz.length; i++) {
-                    if (i == 0) GL11.glColor4f(1f, .71f, .02f, .85f);
-                    else if (i == 1) GL11.glColor4f(1f, .18f, .13f, .96f);
-                    else GL11.glColor4f(.67f, .5f, 1f, .9f);
-                    for (int j = 0; j < pins.count[i]; j++) {
-                        var p = pins.xyz[i][j];
-                        box(p[0] - px, p[1] - py, p[2] - pz);
-                    }
+                GL11.glColor4f(1f, .71f, .02f, .85f);
+                for (int j = 0; j < pins.count[0]; j++) {
+                    var p = pins.xyz[0][j];
+                    box(p[0] - px, p[1] - py, p[2] - pz);
                 }
             } else {
                 GL11.glLineWidth(2.5f);

@@ -133,14 +133,8 @@ final class HologramAssemblyMesh implements AutoCloseable {
         GL11.glPushMatrix();
         if (landing != null) GL11.glPushAttrib(GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
         try {
-            if (landing != null) {
-                // If a real face is already in this frame's depth buffer, leave its material and lighting intact.
-                boolean reversed = GL11.glGetInteger(GL11.GL_DEPTH_FUNC) == GL11.GL_GEQUAL
-                    || GL11.glGetInteger(GL11.GL_DEPTH_FUNC) == GL11.GL_GREATER;
-                GL11.glDepthFunc(reversed ? GL11.GL_GREATER : GL11.GL_LESS);
-                GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-                GL11.glPolygonOffset(0, reversed ? -4 : 4);
-            }
+            if (landing != null) HologramSceneDepth.world(GL11.glGetInteger(GL11.GL_DEPTH_FUNC))
+                .apply(true);
             GL11.glTranslated(ox - x, -y, oz - z);
             return drawLocal(x - ox, y, z - oz, partialTicks, sections, landing);
         } finally {

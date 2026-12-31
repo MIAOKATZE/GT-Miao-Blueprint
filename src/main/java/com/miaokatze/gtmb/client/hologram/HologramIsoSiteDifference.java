@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 
@@ -15,10 +18,17 @@ import gregtech.common.blocks.ItemMachines;
 final class HologramIsoSiteDifference {
 
     enum Kind {
-        MATCH,
-        MISSING,
-        CONFLICT,
-        UNKNOWN
+
+        MATCH(0),
+        MISSING(0),
+        CONFLICT(0xff2e21),
+        UNKNOWN(0xab80ff);
+
+        final int outline;
+
+        Kind(int outline) {
+            this.outline = outline;
+        }
     }
 
     private HologramState target;
@@ -26,9 +36,22 @@ final class HologramIsoSiteDifference {
     private boolean complete;
     Pins shown = new Pins();
     private Pins staging = new Pins();
+    private final Set<HologramRegionCache.Key> staged = new HashSet<>(), changed = new HashSet<>();
+
+    // One world mesh consumes the published census for both cameras. Never expose a half-scanned replacement.
+    boolean covers(HologramState state) {
+        return complete && target == state;
+    }
+
+    void drainChanges(Set<HologramRegionCache.Key> sections) {
+        if (changed.isEmpty()) return;
+        sections.addAll(changed);
+        changed.clear();
+    }
 
     static final class Pins {
 
+        private static final Kind[] VALUES = Kind.values();
         final int[][][] xyz = new int[3][8][3];
         final int[] count = new int[3];
 
@@ -41,6 +64,10 @@ final class HologramIsoSiteDifference {
             java.util.Arrays.fill(totals, 0);
             sample = null;
             if (kinds.length != size) kinds = new byte[size];
+        }
+
+        Kind kind(int ordinal) {
+            return VALUES[kinds[ordinal]];
         }
 
         void observe(World world, HologramState.Cell cell, boolean replace) {
@@ -90,12 +117,18 @@ final class HologramIsoSiteDifference {
             if (world != null && next != null && next.follows(target) && !next.topologyChanged) {
                 for (int index : next.changedIndices) {
                     var cell = next.cells.get(index);
-                    if (complete) shown.observe(world, cell, true);
+                    if (complete) {
+                        var previous = shown.kind(index);
+                        shown.observe(world, cell, true);
+                        if (previous != shown.kind(index)) changed.add(HologramRegionCache.key(cell));
+                    }
                     if (index < at) staging.observe(world, cell, true);
                 }
             } else {
                 at = cycle = 0;
                 complete = false;
+                staged.clear();
+                changed.clear();
                 int size = next == null ? 0 : next.cells.size();
                 shown.clear(size);
                 staging.clear(size);
@@ -110,8 +143,15 @@ final class HologramIsoSiteDifference {
         }
         int end = Math.min(at + 128, target.cells.size());
         long until = System.nanoTime() + 1_500_000;
-        while (at < end && System.nanoTime() < until) staging.observe(world, target.cells.get(at++), false);
+        while (at < end && System.nanoTime() < until) {
+            var cell = target.cells.get(at++);
+            staging.observe(world, cell, false);
+            if (complete && shown.kind(cell.index) != staging.kind(cell.index))
+                staged.add(HologramRegionCache.key(cell));
+        }
         if (at == next.cells.size()) {
+            changed.addAll(staged);
+            staged.clear();
             complete = true;
             var reusable = shown;
             shown = staging;

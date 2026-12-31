@@ -4,6 +4,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
@@ -67,6 +68,7 @@ public final class HologramWorldProjectionMatchRegression {
         access.setAccessible(true);
         var unsafe = (sun.misc.Unsafe) access.get(null);
         var world = (UnreadableWorld) unsafe.allocateInstance(UnreadableWorld.class);
+        compareSite((SiteWorld) unsafe.allocateInstance(SiteWorld.class));
         var state = target();
         var first = new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]);
         var moved = new MiaoVisonLiteRenderer.WorldTransform(
@@ -108,6 +110,64 @@ public final class HologramWorldProjectionMatchRegression {
     private static boolean visible(HologramWorldMesh mesh, HologramState state, int ordinal) {
         var cell = state.cells.get(ordinal);
         return mesh.include(ordinal, cell.x, cell.y, cell.z, cell);
+    }
+
+    private static void compareSite(SiteWorld world) {
+        var state = target();
+        state.data.setBoolean("virtual", false);
+        var diff = new HologramIsoSiteDifference();
+        var origin = new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]);
+        try (var mesh = new HologramWorldMesh()) {
+            mesh.prepare(state, world, Integer.MAX_VALUE, origin);
+            world.block = Blocks.bedrock;
+            for (int i = 0; i < 4 && !diff.covers(state); i++) diff.step(world, state);
+            SimpleAssert.that(diff.covers(state) && !diff.covers(target()), "bind only the complete local scan");
+            mesh.syncSite(diff);
+            SimpleAssert.that(!visible(mesh, state, 0) && visible(mesh, state, 1), "real obstacle and empty neighbor");
+            SimpleAssert.eq(1, mesh.problemCells(), "conflict has an outline without a duplicate face");
+            for (Block block : new Block[] { Blocks.bedrock, Blocks.stone, null, Blocks.air, Blocks.bedrock }) {
+                boolean changed = block != world.block;
+                world.block = block;
+                for (int i = 0; i < 24; i++) diff.step(world, state);
+                var sections = new java.util.HashSet<HologramRegionCache.Key>();
+                diff.drainChanges(sections);
+                SimpleAssert.eq(changed ? 1 : 0, sections.size(), "only changed classifications rebuild");
+                if (changed)
+                    SimpleAssert.that(sections.contains(HologramRegionCache.key(15, 64, 0)), "changed section");
+                sections.clear();
+                diff.drainChanges(sections);
+                SimpleAssert.that(sections.isEmpty(), "consume changes once for both views");
+                SimpleAssert.that(visible(mesh, state, 0) == (block == Blocks.air), "only air displays the ghost");
+                SimpleAssert.eq(
+                    block == null || block == Blocks.bedrock ? 1 : 0,
+                    mesh.problemCells(),
+                    "outline follows result");
+            }
+        }
+    }
+
+    private static final class SiteWorld extends WorldClient {
+
+        Block block;
+
+        SiteWorld() {
+            super(null, null, 0, null, null);
+        }
+
+        @Override
+        public boolean blockExists(int x, int y, int z) {
+            return x != 15 || block != null;
+        }
+
+        @Override
+        public Block getBlock(int x, int y, int z) {
+            return x == 15 ? block : Blocks.air;
+        }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) {
+            return 0;
+        }
     }
 
     private static HologramState target() {

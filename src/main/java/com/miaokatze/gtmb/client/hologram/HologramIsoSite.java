@@ -147,6 +147,10 @@ final class HologramIsoSite {
         return active == null ? null : active.displayed();
     }
 
+    static HologramIsoSiteDifference differenceFor(HologramState state) {
+        return active != null && active.difference.covers(state) ? active.difference : null;
+    }
+
     /** 6F: renew only the exact geometry which received an accepted gesture, never on gaze/render. */
     static boolean interacted(HologramState expected) {
         return expected != null && expected == retainedDisplay() && active.interacted();

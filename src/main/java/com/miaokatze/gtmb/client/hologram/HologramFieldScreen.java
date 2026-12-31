@@ -44,10 +44,7 @@ final class HologramFieldScreen extends HudPointerScreen {
             || HologramIsometricCamera.INSTANCE.active()) return;
         var screen = new HologramFieldScreen(mc);
         mc.displayGuiScreen(screen);
-        if (mc.currentScreen == screen) {
-            inset(mc);
-            owner = screen;
-        }
+        if (mc.currentScreen == screen) owner = screen;
     }
 
     private HologramFieldScreen(Minecraft client) {
@@ -79,13 +76,27 @@ final class HologramFieldScreen extends HudPointerScreen {
     private static HologramMiniature mini;
     private static net.minecraft.client.multiplayer.WorldClient insetWorld;
 
-    private static HologramMiniature inset(Minecraft client) {
-        if (insetWorld != client.theWorld) retireInset();
+    private static HologramState insetSource(Minecraft client, long now) {
+        if (client.theWorld == null || client.thePlayer == null || client.thePlayer.isDead) return null;
+        var local = HologramLocalPlacement.INSTANCE;
+        var carried = local.worldDisplay(client, now);
+        if (carried == null) return HologramIsoSite.retainedDisplay();
+        return local.presentedAnchor() == null ? null : carried;
+    }
+
+    // A field panel can outlive the construction it controlled. Never present the previous target's texture.
+    static void drawInset(HologramState state, int w, int h, int x, int y, long now, float partial) {
+        if (state == null) {
+            retireInset();
+            return;
+        }
+        var world = Minecraft.getMinecraft().theWorld;
+        if (insetWorld != world) retireInset();
         if (mini == null) {
-            insetWorld = client.theWorld;
+            insetWorld = world;
             mini = new HologramMiniature();
         }
-        return mini;
+        mini.draw(state, w, h, x, y, now, partial);
     }
 
     static HologramProjectionLayers layerControls() {
@@ -102,7 +113,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         var mc = Minecraft.getMinecraft();
         if (owner != null || mc.currentScreen != null || mc.gameSettings.thirdPersonView != 0) return;
         int w = screen.getScaledWidth(), h = screen.getScaledHeight();
-        inset(mc).draw(w, h, -1, -1, now, partial);
+        drawInset(insetSource(mc, now), w, h, -1, -1, now, partial);
     }
 
     static boolean open() {
@@ -144,9 +155,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         // Preserve the last presented aim. A view switch must never cast through a new crosshair target.
         var screen = new HologramFieldScreen(client);
         client.displayGuiScreen(screen);
-        if (client.currentScreen != screen) return;
-        inset(client);
-        owner = screen;
+        if (client.currentScreen == screen) owner = screen;
     }
 
     @Override
@@ -157,14 +166,8 @@ final class HologramFieldScreen extends HudPointerScreen {
     static void tickOwner() {
         var screen = owner;
         var mc = Minecraft.getMinecraft();
-        if (screen == null) {
-            if (mini != null && (insetWorld != mc.theWorld || mc.thePlayer == null
-                || mc.thePlayer.isDead
-                || HologramLocalPlacement.INSTANCE.worldDisplay(System.nanoTime()) == null
-                    && HologramIsoSite.retainedDisplay() == null))
-                retireInset();
-            return;
-        }
+        if (mini != null && (insetWorld != mc.theWorld || insetSource(mc, System.nanoTime()) == null)) retireInset();
+        if (screen == null) return;
         var camera = HologramIsometricCamera.INSTANCE;
         if (mc.thePlayer == null || mc.thePlayer.isDead
             || mc.theWorld == null
@@ -185,7 +188,6 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (camera.active() || camera.transitioning()) return;
         if (screen.returning && HologramClient.worldInputFocused() && HologramClient.cameraEligible()) {
             screen.returning = false;
-            inset(mc);
             mc.displayGuiScreen(screen);
             if (open()) return;
         }
@@ -328,7 +330,7 @@ final class HologramFieldScreen extends HudPointerScreen {
     protected CameraOverlay overlayAt(int x, int y) {
         if (!open()) return null;
         if (HologramDock.INSTANCE.contains(x, y)) return HologramDock.INSTANCE;
-        return mini.contains(x, y) ? mini : cursor;
+        return mini != null && mini.contains(x, y) ? mini : cursor;
     }
 
     static boolean action(HologramDockFace.Action action) {
@@ -350,7 +352,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         var resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         long now = System.nanoTime();
         if (pointerFocused()) cursor.track(mc, partialTicks);
-        inset(mc).draw(width, height, x, y, now, partialTicks);
+        drawInset(insetSource(mc, now), width, height, x, y, now, partialTicks);
         HologramDock.INSTANCE.draw(resolution, now);
         cursor.stroke.draw();
         var stock = HologramClientStockNative.OWNER;
@@ -362,7 +364,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (context != null && !stock.pendingHere(context)) HologramIsoSite.guide(guidance, true);
         boolean armed = HologramHatchTrayModel.WORLD.armed();
         if (armed) guidance.add(HologramClient.text("field.paint", "Click to replace · Ctrl repeat"));
-        else if (mini.overImage()) guidance
+        else if (mini != null && mini.overImage()) guidance
             .add(HologramClient.text("field.camera", "Wheel zoom · RMB orbit · MMB pan · X slice · Alt+wheel depth"));
         else if (HologramIsoSite.get() != null || HologramLocalPlacement.INSTANCE.carried()) guidance.add(
             HologramClient.text("field.points", "%s + click same type · Ctrl select · Shift range")
@@ -371,7 +373,8 @@ final class HologramFieldScreen extends HudPointerScreen {
                     HologramEditorBindings.shared()
                         .shortcut("sameType")));
         if (armed) guidance.add(HologramClient.text("field.cancelPaint", "Esc: stop replacing"));
-        else if (mini.enlarged()) guidance.add(HologramClient.text("field.shrink", "Esc: shrink preview"));
+        else if (mini != null && mini.enlarged())
+            guidance.add(HologramClient.text("field.shrink", "Esc: shrink preview"));
         else {
             String key = HologramIsometricCamera.INSTANCE.toggleLabel();
             int inventory = mc.gameSettings.keyBindInventory.getKeyCode();

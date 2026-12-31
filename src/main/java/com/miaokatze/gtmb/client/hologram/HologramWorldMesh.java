@@ -36,6 +36,7 @@ final class HologramWorldMesh implements AutoCloseable {
     private HologramState state;
     private HologramRenderGeometry geometry;
     private HologramNativeMesh mesh;
+    private HologramIsoSiteDifference site;
     private World world;
     private HologramProjectionLayers.View worldLayers = HologramProjectionLayers.View.FULL;
     private final HologramProjectionComposite upper = HologramProjectionComposite.upper();
@@ -45,6 +46,7 @@ final class HologramWorldMesh implements AutoCloseable {
     private final Map<HologramRegionCache.Key, Map<Integer, Problem>> problems = new HashMap<>();
     private final Map<HologramRegionCache.Key, double[]> sectionBounds = new HashMap<>();
     private List<HologramPlacementQueue.Spot> siblings = Collections.emptyList();
+    private MiaoVisonLiteRenderer.WorldTransform copiesAt;
     private final List<CopyView> copies = new ArrayList<>();
     private final Set<HologramRegionCache.Key> dirty = new HashSet<>();
     private final Map<HologramRegionCache.Key, BitSet> assemblyHidden = new HashMap<>();
@@ -88,6 +90,7 @@ final class HologramWorldMesh implements AutoCloseable {
         if (moving && anchor == null) return;
         var position = position(next, anchor);
         prepare(next, client.theWorld, nextLayer, position);
+        syncSite(HologramIsoSite.differenceFor(next));
         updateAssemblyVisibility();
         if (!dirty.isEmpty()) {
             insetRevision++;
@@ -106,11 +109,16 @@ final class HologramWorldMesh implements AutoCloseable {
         // An assembly mask is baked into shared lists at the active site. Never project its holes elsewhere.
         List<HologramPlacementQueue.Spot> spots = next == local.display() && assemblyHidden.isEmpty() ? local.queue()
             .others() : Collections.emptyList();
-        if (siblings != spots) {
+        if (siblings != spots || !spots.isEmpty() && copiesAt != transform) {
             insetRevision++;
             siblings = spots;
+            copiesAt = transform;
             copies.clear();
-            for (var spot : spots) copies.add(new CopyView(spot, position.pivot));
+            for (var spot : spots) {
+                if (coincident(position, spot)) continue;
+                if (copies.stream()
+                    .noneMatch(copy -> coincident(copy.position, spot))) copies.add(new CopyView(spot, position.pivot));
+            }
         }
         var primary = visibility(position, sectionBounds, px, py, pz, range, frustum);
         for (var copy : copies) copy.visible = visibility(copy.position, copy.bounds, px, py, pz, range, frustum);
@@ -132,6 +140,24 @@ final class HologramWorldMesh implements AutoCloseable {
         MiaoVisonLiteRenderer.lastWorldGTGeometry = mesh.compiledGTCells();
         MiaoVisonLiteRenderer.lastWorldFallback = 0; // Native errors are explicit problems, never a fallback engine.
         MiaoVisonLiteRenderer.lastWorldPlacementOutlineColor = MiaoVisonLiteRenderer.placementOutlineColor(state);
+    }
+
+    // A dragged or pasted copy may temporarily be at the same pose. Leave the placement queue intact.
+    static boolean coincident(MiaoVisonLiteRenderer.WorldTransform position, HologramPlacementQueue.Spot spot) {
+        return position.x == spot.x() && position.y == spot.y()
+            && position.z == spot.z()
+            && (position.pose == spot.pose() || position.pose != null && java.util.Arrays.equals(
+                position.pose.recipe(),
+                spot.pose()
+                    .recipe()));
+    }
+
+    void syncSite(HologramIsoSiteDifference next) {
+        if (site != next) {
+            site = next;
+            if (mesh.compiledCells() > 0) dirty.addAll(geometry.sections());
+        }
+        if (site != null) site.drainChanges(dirty);
     }
 
     private static double[] localCamera(MiaoVisonLiteRenderer.WorldTransform transform, double px, double py,
@@ -230,13 +256,16 @@ final class HologramWorldMesh implements AutoCloseable {
             GL11.glEnable(GL11.GL_ALPHA_TEST);
             GL11.glAlphaFunc(GL11.GL_GREATER, .01f);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
+            // Leave terrain in front of coincident previews, including mobile copies with no site census.
+            // The color pass must still pass at the exact depth written by its own shell.
+            var depth = HologramSceneDepth.world(GL11.glGetInteger(GL11.GL_DEPTH_FUNC));
+            depth.apply(false);
             // Only the active solid shell occludes its interior. Queued copies stay see-through.
             boolean solidShell = inset || position.same(transform);
             GL11.glDepthMask(solidShell);
             if (solidShell && (layers.fading || layers == HologramProjectionLayers.View.FULL)) {
                 // Split lists contain caps between adjacent layers. Settle nearest depth before
                 // tinting so a tall column is no darker than a single exposed top. Never replay TESRs.
-                GL11.glDepthFunc(GL11.GL_LEQUAL);
                 GL11.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT);
                 try {
                     GL11.glColorMask(false, false, false, false);
@@ -260,21 +289,24 @@ final class HologramWorldMesh implements AutoCloseable {
                 sectionVisible,
                 layers.source,
                 partialTicks,
-                inset ? insetUpper : upper);
+                inset ? insetUpper : upper,
+                depth);
             drawProblems(sectionVisible, layers);
-            if (lists > 0 && position.same(transform)) HologramWorldTools.outline(state, layers.relative, inset);
+            if ((lists > 0 || site != null) && position.same(transform))
+                HologramWorldTools.outline(state, layers.relative, inset);
         }
         return lists;
     }
 
     /** Resolve upper layers against the scene and the active layer, leaving their depths untouched. */
     private int drawGhost(double[] camera, HologramNativeMesh.SectionFilter visible, int sourceLayer,
-        float partialTicks, HologramProjectionComposite surface) {
+        float partialTicks, HologramProjectionComposite surface, HologramSceneDepth depth) {
         try (MiaoVisonLiteRenderScope scope = MiaoVisonLiteRenderScope.enter()) {
             if (!surface.beginViewport()) return 0;
             int count = 0;
             for (int pass = 0; pass < 2; pass++) {
                 MiaoVisonLiteComposite.nativePass(pass);
+                depth.apply(false);
                 count += mesh.draw(pass, camera[0], camera[1], camera[2], visible, y -> y > sourceLayer);
                 mesh.drawDynamic(pass, partialTicks, visible, tile -> tile.yCoord > sourceLayer);
             }
@@ -338,6 +370,13 @@ final class HologramWorldMesh implements AutoCloseable {
         Map<Integer, Problem> previous = problems.get(section);
         if (previous != null && previous.remove(ordinal) != null && previous.isEmpty()) problems.remove(section);
         if (cell.anchor && !state.data.getBoolean("virtual")) return false;
+        if (site != null) {
+            // Compact palettes reuse descriptors. The census is keyed by the actual cell ordinal.
+            var kind = site.shown.kind(ordinal);
+            if (kind.outline != 0) problems.computeIfAbsent(section, unused -> new LinkedHashMap<>())
+                .put(ordinal, new Problem(x, y, z, kind.outline));
+            return kind == HologramIsoSiteDifference.Kind.MISSING;
+        }
         if (HologramJobVisuals.completed(state, ordinal, cell)) return false;
         if (cell.sourceMissing || cell.missingBlock || HologramJobVisuals.failed(state, ordinal)) {
             problems.computeIfAbsent(section, unused -> new LinkedHashMap<>())
@@ -436,7 +475,7 @@ final class HologramWorldMesh implements AutoCloseable {
         if (problems.isEmpty() && mesh.failures()
             .isEmpty()) return;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glLineWidth(1.25f);
+        GL11.glLineWidth(1.5f);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         Tessellator tess = Tessellator.instance;
         tess.startDrawing(GL11.GL_LINES);
@@ -527,6 +566,7 @@ final class HologramWorldMesh implements AutoCloseable {
         insetUpper.close();
         if (mesh != null) mesh.close();
         mesh = null;
+        site = null;
         state = null;
         geometry = null;
         maskedGeometry = null;
@@ -538,6 +578,7 @@ final class HologramWorldMesh implements AutoCloseable {
         problems.clear();
         sectionBounds.clear();
         siblings = Collections.emptyList();
+        copiesAt = null;
         copies.clear();
         dirty.clear();
         drawnLists = 0;
@@ -555,19 +596,20 @@ final class HologramWorldMesh implements AutoCloseable {
         }
 
         void draw(Tessellator tess) {
-            tess.setColorRGBA_F((color >>> 16 & 255) / 255f, (color >>> 8 & 255) / 255f, (color & 255) / 255f, .65f);
+            tess.setColorRGBA_F((color >>> 16 & 255) / 255f, (color >>> 8 & 255) / 255f, (color & 255) / 255f, .96f);
             for (int axis = 0; axis < 3; axis++) for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) {
+                double u = a == 0 ? -.018 : 1.018, v = b == 0 ? -.018 : 1.018;
                 if (axis == 0) {
-                    tess.addVertex(x, y + a, z + b);
-                    tess.addVertex(x + 1, y + a, z + b);
+                    tess.addVertex(x - .018, y + u, z + v);
+                    tess.addVertex(x + 1.018, y + u, z + v);
                 }
                 if (axis == 1) {
-                    tess.addVertex(x + a, y, z + b);
-                    tess.addVertex(x + a, y + 1, z + b);
+                    tess.addVertex(x + u, y - .018, z + v);
+                    tess.addVertex(x + u, y + 1.018, z + v);
                 }
                 if (axis == 2) {
-                    tess.addVertex(x + a, y + b, z);
-                    tess.addVertex(x + a, y + b, z + 1);
+                    tess.addVertex(x + u, y + v, z - .018);
+                    tess.addVertex(x + u, y + v, z + 1.018);
                 }
             }
         }

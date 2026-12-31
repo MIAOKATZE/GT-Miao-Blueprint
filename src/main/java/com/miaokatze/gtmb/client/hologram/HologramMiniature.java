@@ -63,19 +63,24 @@ final class HologramMiniature implements CameraOverlay {
     }
 
     void close() {
-        cancel();
+        invalidateImage();
+        width = height = 0;
+        large = enlarged = over = false;
         layers.bind(null, 0, 0);
-        displayedLayers = HologramProjectionLayers.View.FULL;
+        observedSite = null;
         if (texture != null) texture.close();
         texture = null;
-        camera = new HologramInsetView();
+    }
+
+    private void invalidateImage() {
+        cancel();
+        displayedLayers = HologramProjectionLayers.View.FULL;
+        displayedSlice = HeightSlice.disabled();
         image = null;
         renderedAnchor = null;
         selected = null;
         hovered = null;
-        over = false;
         source = null;
-        observedSite = null;
         compiled = -1;
         nextSample = 0;
         dimensions = "";
@@ -90,7 +95,8 @@ final class HologramMiniature implements CameraOverlay {
         return Math.min(requested, 1024 / Math.max(1, factor));
     }
 
-    void draw(int w, int h, int x, int y, long now, float partial) {
+    void draw(HologramState state, int w, int h, int x, int y, long now, float partial) {
+        if (source != null && source != state) invalidateImage();
         boolean panel = HologramFieldScreen.open();
         var mc = Minecraft.getMinecraft();
         int factor = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
@@ -108,12 +114,13 @@ final class HologramMiniature implements CameraOverlay {
         }
         height = large ? h - top - 62 : Math.min(limit, width * 9 / 16);
         if (height < 16) {
+            over = large = false;
             width = 0;
             return;
         }
         over = insideImage(x, y);
         if (!folded) {
-            var site = HologramIsoSite.get();
+            var site = state == HologramLocalPlacement.INSTANCE.display() ? null : HologramIsoSite.get();
             double resolution = Math.min(factor, 1024.0 / Math.max(width, height));
             int pw = (int) Math.round(width * resolution), ph = (int) Math.round(height * resolution);
             if (texture == null) texture = new WorldInset(pw, ph);
@@ -122,15 +129,13 @@ final class HologramMiniature implements CameraOverlay {
                 pixelHeight = ph;
                 texture.resize(pw, ph);
                 if (site != observedSite) camera = new HologramInsetView();
-                image = null;
+                invalidateImage();
                 observedSite = site;
-                compiled = -1;
-                nextSample = 0;
             }
             // Reuse the main projection's lists. Camera motion and edits can present on this very HUD frame.
             if (now >= nextSample || !texture.settled()
                 || revision != MiaoVisonLiteRenderer.nativeWorldMesh.insetRevision()) {
-                update(mc, now, partial, x, y);
+                update(mc, state, now, partial, x, y);
                 nextSample = now + 16_000_000L;
             }
         }
@@ -138,16 +143,11 @@ final class HologramMiniature implements CameraOverlay {
         HologramDockPainter.withTheme(() -> paint(panel, x, y));
     }
 
-    private void update(Minecraft mc, long now, float partial, int x, int y) {
+    private void update(Minecraft mc, HologramState state, long now, float partial, int x, int y) {
         var local = HologramLocalPlacement.INSTANCE;
         var site = observedSite;
-        var state = local.worldDisplay(now);
-        boolean carried = state != null;
-        if (!carried) state = HologramIsoSite.retainedDisplay();
-        // A native declaration may temporarily have no published geometry. Keep the last complete image.
-        if (state == null || mc.thePlayer == null) return;
-        var anchor = carried ? local.anchor() : null;
-        if (carried && anchor == null) return;
+        boolean carried = state == local.display();
+        var anchor = carried ? local.presentedAnchor() : null;
         double[] b = HologramWorldMesh.projectionBounds(state, anchor);
         var view = camera.frame(mc.thePlayer.rotationYaw, b, pixelWidth, pixelHeight, now, true);
         double cx = camera.x, cy = camera.y, cz = camera.z;
@@ -223,7 +223,7 @@ final class HologramMiniature implements CameraOverlay {
             }
         }
         if (folded) return;
-        if (!texture.ready()) {
+        if (image == null || !texture.ready()) {
             Gui.drawRect(a, b, a + width, b + height, 0xff243136);
             HologramDockPainter.label(
                 text(texture.available() ? "loading" : "unavailable"),

@@ -10,6 +10,19 @@ import org.junit.jupiter.api.Test;
 class HologramIsoSiteTest {
 
     @Test
+    void exactVisualCopiesCollapseWithoutHidingRotatedOrAdjacentPreviews() {
+        var pose = new com.miaokatze.gtmb.hologram.HologramPreviewPose();
+        var at = new MiaoVisonLiteRenderer.WorldTransform(3, -4, 5, pose, new int[3]);
+        for (int turn = 0; turn <= 4; turn++) {
+            assertEquals(
+                turn % 4 == 0,
+                HologramWorldMesh.coincident(at, new HologramPlacementQueue.Spot(3, -4, 5, pose)));
+            assertFalse(HologramWorldMesh.coincident(at, new HologramPlacementQueue.Spot(3, -4, 6, pose)));
+            pose = pose.turn(false);
+        }
+    }
+
+    @Test
     void nativeReachAndUnknownDistanceFailClosed() {
         assertTrue(HologramIsoSite.near(25, 5));
         assertFalse(HologramIsoSite.near(Math.nextUp(25.0), 5));

@@ -165,7 +165,8 @@ final class HologramCutRawPreviewSession {
             anchorZ - cz,
             transformed,
             partialTicks,
-            hidden);
+            hidden,
+            HologramSceneDepth.world(GL11.glGetInteger(GL11.GL_DEPTH_FUNC)));
     }
 
     /** Local camera supplied by a GUI framebuffer; shares the exact native world ghost renderer. */
@@ -180,7 +181,8 @@ final class HologramCutRawPreviewSession {
             0,
             null,
             partialTicks,
-            null);
+            null,
+            HologramSceneDepth.LOCAL);
     }
 
     void reload() {
@@ -192,7 +194,7 @@ final class HologramCutRawPreviewSession {
     }
 
     private boolean renderRegions(List<Region> visible, Set<String> pinned, double dx, double dy, double dz,
-        ModelPose transformed, float partialTicks, HologramAssemblyField.Occupied hidden) {
+        ModelPose transformed, float partialTicks, HologramAssemblyField.Occupied hidden, HologramSceneDepth depth) {
         Minecraft mc = Minecraft.getMinecraft();
         MiaoVisonLiteRenderScope frame = MiaoVisonLiteRenderScope.enter();
         int budget = COMPILE_PER_FRAME;
@@ -207,7 +209,7 @@ final class HologramCutRawPreviewSession {
                 return false;
             }
             GL11.glEnable(GL11.GL_DEPTH_TEST);
-            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            depth.apply(false);
             GL11.glDepthMask(true);
             GL11.glDisable(GL11.GL_CULL_FACE);
             GL11.glEnable(GL11.GL_ALPHA_TEST);

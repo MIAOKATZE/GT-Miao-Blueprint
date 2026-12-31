@@ -18,6 +18,8 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 
+import org.lwjgl.opengl.GL11;
+
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 import cpw.mods.fml.client.registry.ISimpleBlockRenderingHandler;
@@ -29,6 +31,7 @@ public final class HologramCutRawPreviewRegression {
     private HologramCutRawPreviewRegression() {}
 
     public static void run() throws ReflectiveOperationException {
+        terrainDepthWins();
         outlineSubmissions();
         registeredHandlerRouting();
         boundedNeighborHydration();
@@ -126,6 +129,33 @@ public final class HologramCutRawPreviewRegression {
             "failed native factory is not retried every frame");
         check(cell.raw.equals(failingOriginal) && row.equals(original), "failed reader retains the complete raw cache");
         world.release();
+    }
+
+    private static void terrainDepthWins() {
+        HologramSceneDepth local = HologramSceneDepth.LOCAL;
+        check(
+            local.test(false) == GL11.GL_LEQUAL && local.test(true) == GL11.GL_LEQUAL && local.units == 0,
+            "standalone storage keeps native depth");
+        for (int test : new int[] { GL11.GL_LESS, GL11.GL_LEQUAL, GL11.GL_GREATER, GL11.GL_GEQUAL }) {
+            HologramSceneDepth ghost = HologramSceneDepth.world(test);
+            int direction = test == GL11.GL_LESS || test == GL11.GL_LEQUAL ? 1 : -1;
+            check(ghost.units * direction > 0, "bias always points away from the camera");
+            for (boolean strict : new boolean[] { false, true }) {
+                for (int delta = -16; delta <= 16; delta++) {
+                    int z = 100 + direction * delta + ghost.units;
+                    boolean shown = switch (ghost.test(strict)) {
+                        case GL11.GL_LESS -> z < 100;
+                        case GL11.GL_LEQUAL -> z <= 100;
+                        case GL11.GL_GREATER -> z > 100;
+                        case GL11.GL_GEQUAL -> z >= 100;
+                        default -> throw new AssertionError("unexpected depth test");
+                    };
+                    if (delta >= 0) check(!shown, "terrain blocks coplanar and farther fragments");
+                    if (delta < -Math.abs(ghost.units)) check(shown, "nearer cut preview stays visible");
+                    if (z == 100) check(shown != strict, "only native details may share a layer");
+                }
+            }
+        }
     }
 
     private static void outlineSubmissions() throws ReflectiveOperationException {

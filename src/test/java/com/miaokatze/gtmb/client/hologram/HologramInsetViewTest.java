@@ -107,6 +107,48 @@ class HologramInsetViewTest {
     }
 
     @Test
+    void losingTheProjectionRetiresItsLastFrameEvenBeforeTheNextSample() throws Exception {
+        var owner = HologramFieldScreen.class;
+        Object previous = get(owner, null, "mini");
+        Object world = get(owner, null, "insetWorld");
+        try {
+            for (int mode = 0; mode < 3; mode++) {
+                var hud = new HologramMiniature();
+                set(owner, null, "mini", hud);
+                set(hud, "width", W);
+                set(hud, "height", H);
+                set(hud, "folded", mode == 1);
+                set(hud, "large", mode == 2);
+                set(hud, "over", true);
+                set(hud, "gesture", 1);
+                set(hud, "dimensions", "3×4×3");
+                set(hud, "compiled", 32);
+                set(hud, "image", new HologramInsetView().frame(0, BOX, W, H, 0));
+                set(hud, "nextSample", Long.MAX_VALUE);
+                assertTrue(hud.contains(15, 17));
+                assertTrue(HologramFieldScreen.hasInset());
+
+                // A completed site has no retained display, even while the field panel stays open.
+                HologramFieldScreen.drawInset(null, W, H, 15, 17, 1, 0);
+                HologramFieldScreen.drawInset(null, W, H, 15, 17, 2, 0);
+                assertFalse(HologramFieldScreen.hasInset());
+                assertEquals(0, HologramFieldScreen.insetRight());
+                assertEquals("", hud.dimensions());
+                assertFalse(hud.contains(15, 17));
+                assertFalse(hud.overImage());
+                assertFalse(hud.key(Keyboard.KEY_ESCAPE));
+                assertFalse(hud.key(Keyboard.KEY_X));
+                assertNull(get(hud, "image"));
+                assertEquals(-1, get(hud, "compiled"));
+                assertEquals(-1, get(hud, "gesture"));
+            }
+        } finally {
+            set(owner, null, "mini", previous);
+            set(owner, null, "insetWorld", world);
+        }
+    }
+
+    @Test
     void xClipsPickRaysOnlyWhenTheImageOwnsTheKey() throws Exception {
         var hud = new HologramMiniature();
         var camera = (HologramInsetView) get(hud, "camera");
