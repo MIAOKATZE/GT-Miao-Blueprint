@@ -86,6 +86,7 @@ restartStages.forEachIndexed { index, stage ->
 tasks.named("check") { dependsOn("runPrepaidRestartReplay") }
 
 mapOf(
+    "runQuestInjectionRegression" to "com.miaokatze.gtmb.crossmod.bq.QuestInjectionRegression",
     "runHatchBarRegression" to "com.miaokatze.gtmb.client.hologram.HologramHatchBarRegression",
     "runHatchSourcesRegression" to "com.miaokatze.gtmb.hologram.HologramHatchBarSourcesRegression",
     "runHatchTrayRegression" to "com.miaokatze.gtmb.client.hologram.HologramHatchTrayTest",
@@ -255,6 +256,12 @@ tasks.register<JavaExec>("runCutPackRegression") {
 
 // Isolated platform graphs inspect the same production output; none enters compilation.
 apply(from = "gradle/gtnh-compatibility.gradle")
+
+tasks.named<JavaExec>("runQuestInjectionRegression") {
+    classpath += configurations.detachedConfiguration(
+        dependencies.create("com.github.GTNewHorizons:BetterQuesting:${packVersion("BetterQuesting")}:dev")
+    ).apply { isTransitive = false }
+}
 
 tasks.named<JavaExec>("runLittleTilesCompatibilityRegression") {
     classpath += configurations.detachedConfiguration(

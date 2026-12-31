@@ -43,8 +43,8 @@ class GtmbQuestTests(unittest.TestCase):
 
     def test_native_index_and_namespace(self):
         self.assertEqual(self.index["version"], 1)
-        self.assertTrue(self.lines)
-        self.assertEqual(len({line["orderIndex"] for line in self.lines}), len(self.lines))
+        self.assertEqual([(line["idHigh"], line["idLow"], line["orderIndex"]) for line in self.lines],
+                         [(GTMB, 1, 930)])
         used = [PACK + "index.json"]
         line_ids, quest_ids = set(), set()  # BQ stores chapters and quests in separate registries.
         for line in self.lines:

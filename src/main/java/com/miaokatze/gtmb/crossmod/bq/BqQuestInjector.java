@@ -19,6 +19,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.miaokatzecore.api.bq.QuestChapterOrder;
 import com.miaokatze.miaokatzecore.api.bq.QuestDefinitionPreflight;
 import com.miaokatze.miaokatzecore.api.bq.QuestPackPreflight;
 import com.miaokatze.miaokatzecore.api.bq.QuestProgressRecovery;
@@ -87,26 +88,17 @@ public final class BqQuestInjector {
             }
         }
 
-        // Only move our chapter. GTSR's own chapter order is not the UUID sort order.
-        int position = 0;
-        for (UUID id : chapters.keySet()) {
-            long high = id.getMostSignificantBits();
-            if (high == 0x4754535200000000L // GTSR
-                || high == 0x4754574e00000000L // GTSWN
-                || high == 0x4754495400000000L) position++; // GTIT
-        }
-        boolean move = newLine || chapters.getOrderIndex(lineId) != position;
-        if (!move && quests.isEmpty() && entries.isEmpty()) return;
-
         quests.forEach(QuestDatabase.INSTANCE::put);
         entries.forEach(line::put);
         if (newLine) chapters.put(lineId, line);
-        if (move) chapters.setOrderIndex(lineId, position);
+        // A complete save can still have an outdated chapter order.
+        int moved = QuestChapterOrder.apply(GTMB, lines);
+        if (!newLine && quests.isEmpty() && entries.isEmpty() && moved == 0) return;
         SaveLoadHandler.INSTANCE.markDirty();
         if (!quests.isEmpty()) {
             QuestProgressRecovery.restore(BQ_Settings.curWorldDir, quests.keySet());
         }
-        GTMiaoBlueprint.LOG.info("[BQ] 猫猫蓝图排第 {} 章，补入 {} 个任务、{} 个节点", position + 1, quests.size(), entries.size());
+        GTMiaoBlueprint.LOG.info("[BQ] 猫猫蓝图补入 {} 个任务、{} 个节点，调整章节顺序 {} 次", quests.size(), entries.size(), moved);
     }
 
     private static UUID ownedId(NBTTagCompound tag, String prefix) {

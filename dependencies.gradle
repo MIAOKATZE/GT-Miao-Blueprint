@@ -24,6 +24,7 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
     testImplementation("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
     compileOnly("com.github.GTNewHorizons:BetterQuesting:${packVersion("BetterQuesting")}:dev") { transitive = false }
+    testCompileOnly("com.github.GTNewHorizons:BetterQuesting:${packVersion("BetterQuesting")}:dev") { transitive = false }
     // The optional client Mixin uses the mapped Chisel renderer.
     compileOnly("com.github.GTNewHorizons:Chisel:2.17.39-GTNH:dev") { transitive = false }
     // Empty terrain builds use renderer types in the optional client mixin only.
