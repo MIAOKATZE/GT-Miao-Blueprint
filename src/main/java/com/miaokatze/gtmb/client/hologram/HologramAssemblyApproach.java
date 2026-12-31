@@ -12,7 +12,6 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Bounds;
@@ -188,8 +187,7 @@ final class HologramAssemblyApproach implements AutoCloseable {
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthMask(false);
             GL11.glEnable(GL11.GL_BLEND);
-            GL14.glBlendColor(1, 1, 1, (float) (.62 * fade));
-            GL11.glBlendFunc(0x8003, 0x8004);
+            HologramWorldMesh.projectionOpacity((float) (.62 * fade));
             if (flight.draw() > 0 && !drawn && dy < 108.625) {
                 drawn = true;
                 mark("moving_preview_submitted");

@@ -206,6 +206,13 @@ final class HologramWorldMesh implements AutoCloseable {
             layers);
     }
 
+    // SDL GPU maps CONSTANT_ALPHA and its inverse to ONE. A uniform RGBA constant gives the same
+    // interpolation on every channel, including alpha, with factors supported by both backends.
+    static void projectionOpacity(float alpha) {
+        GL14.glBlendColor(alpha, alpha, alpha, alpha);
+        GL11.glBlendFunc(0x8001 /* GL_CONSTANT_COLOR */, 0x8002 /* GL_ONE_MINUS_CONSTANT_COLOR */);
+    }
+
     private int drawInstance(MiaoVisonLiteRenderer.WorldTransform position,
         HologramNativeMesh.SectionFilter sectionVisible, double px, double py, double pz, float partialTicks,
         float alpha, boolean inset, HologramProjectionLayers.View layers) {
@@ -239,12 +246,11 @@ final class HologramWorldMesh implements AutoCloseable {
                 }
             }
             GL11.glEnable(GL11.GL_BLEND);
-            GL14.glBlendColor(1, 1, 1, alpha);
-            GL11.glBlendFunc(0x8003, 0x8004);
+            projectionOpacity(alpha);
             for (int pass = 0; pass < 2; pass++) {
                 if (pass == 1) {
                     GL11.glDepthMask(false);
-                    GL14.glBlendColor(1, 1, 1, alpha * .68f);
+                    projectionOpacity(alpha * .68f);
                 }
                 lists += mesh.draw(pass, cameraPoint[0], cameraPoint[1], cameraPoint[2], sectionVisible, layers::solid);
                 mesh.drawDynamic(pass, partialTicks, sectionVisible, tile -> layers.solid(tile.yCoord));
