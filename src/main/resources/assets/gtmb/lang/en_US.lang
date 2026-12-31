@@ -794,6 +794,7 @@ gtmb.hologram.projector.library.export=Export JSON / PNG
 gtmb.hologram.projector.library.export_help=Export the selected saved blueprint and its original PNG.
 gtmb.hologram.projector.library.title=Blueprint Library
 gtmb.hologram.projector.library.collapse=Collapse Library
+gtmb.hologram.projector.library.open_folder=Open Folder
 gtmb.hologram.projector.library.open_folder_help=Open the local blueprint folder
 gtmb.hologram.projector.library.open_folder_failed=Could not open the blueprint folder. Check MiaoBlueprints in your game directory.
 gtmb.hologram.projector.library.website=Blueprint Site ↗

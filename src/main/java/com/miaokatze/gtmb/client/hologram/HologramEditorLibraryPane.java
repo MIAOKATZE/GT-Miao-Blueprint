@@ -41,6 +41,8 @@ final class HologramEditorLibraryPane {
     private final PagedWidget.Controller pages = new PagedWidget.Controller();
     private final HologramEditorNativeLibraryDialogs dialogs;
     private IWidget built, save;
+    private MiaoButton folder;
+    private ButtonWidget<?>[] actions;
     private HologramRecessedList rowList;
     private String previousQuery = "", previousRaw = "";
     private NBTTagList filtered;
@@ -64,7 +66,7 @@ final class HologramEditorLibraryPane {
         return true;
     }
 
-    IWidget build() {
+    IWidget build(int sidebarWidth) {
         if (built != null) return built;
         // This layer only insets one page container. A plain parent gives both axes to PagedWidget directly;
         // using a Flow with a height-less expanded PagedWidget can finalize MUI2's 18px default height.
@@ -77,6 +79,7 @@ final class HologramEditorLibraryPane {
                     .controller(pages)
                     .addPage(library())
                     .addPage(management()));
+        resize(sidebarWidth);
         refresh();
         return built;
     }
@@ -157,7 +160,44 @@ final class HologramEditorLibraryPane {
         return save;
     }
 
+    /** Two nested 4px insets, a 16px collapse button and two 3px gaps. */
+    static int folderWidth(int sidebarWidth, int titleWidth) {
+        int available = sidebarWidth - 16 - 16 - 6 - titleWidth;
+        return available >= 86 ? 86 : HologramEditorNativeTheme.ICON_BUTTON;
+    }
+
+    static int actionWidth(int sidebarWidth, int minimum) {
+        int content = sidebarWidth - 16;
+        int half = (content - 3) / 2;
+        return half >= minimum ? half : content;
+    }
+
+    // The shell calls this only at mount and on width changes. Keep the original controls and their bindings.
+    void resize(int sidebarWidth) {
+        if (actions == null) return;
+        FontRenderer font = TextRenderer.getFontRenderer();
+        int titleWidth = 0;
+        for (String word : projector("library.title").split(" ")) {
+            titleWidth = Math.max(titleWidth, font.getStringWidth(word));
+        }
+        int folderWidth = folderWidth(sidebarWidth, titleWidth);
+        folder.width(folderWidth)
+            .variant(
+                folderWidth == HologramEditorNativeTheme.ICON_BUTTON ? MiaoButton.Variant.ICON
+                    : MiaoButton.Variant.DEFAULT);
+        int minimum = Math.min(96, Math.max(70, font.getStringWidth(projector("library.place_selected")) + 12));
+        int width = actionWidth(sidebarWidth, minimum);
+        for (ButtonWidget<?> button : actions) button.width(width);
+    }
+
     private IWidget library() {
+        folder = new MiaoButton(HologramEditorTheme.SKIN).name("library_open_folder")
+            .height(HologramEditorNativeTheme.ICON_BUTTON)
+            .icon("folder")
+            .label(() -> projector("library.open_folder"))
+            .availableIf(this::canOpenExternal)
+            .action(HologramLibraryClient.INSTANCE::openLocalFolder)
+            .tooltipBuilder(t -> t.addLine(projector("library.open_folder_help")));
         Flow page = Flow.col()
             .name("library_content")
             .sizeRel(1f)
@@ -173,14 +213,7 @@ final class HologramEditorLibraryPane {
                         .name("library_title")
                         .expanded()
                         .height(20))
-                .child(
-                    new MiaoButton(HologramEditorTheme.SKIN).name("library_open_folder")
-                        .variant(MiaoButton.Variant.TOOL_SQUARE)
-                        .icon("folder")
-                        .size(HologramEditorNativeTheme.ICON_BUTTON)
-                        .availableIf(this::canOpenExternal)
-                        .action(HologramLibraryClient.INSTANCE::openLocalFolder)
-                        .tooltipBuilder(t -> t.addLine(projector("library.open_folder_help"))))
+                .child(folder)
                 .child(
                     HologramEditorNativeTheme
                         .flatIconButton(
@@ -302,7 +335,7 @@ final class HologramEditorLibraryPane {
                         208,
                         () -> projector("library.previous"),
                         () -> idle() && ui.library.nativeServerPage() > 0,
-                        () -> projector("library.previous_help")).width(40)
+                        () -> projector("library.previous_help")).widthRel(.3f)
                             .height(18))
                 .child(
                     HologramEditorNativeTheme
@@ -314,28 +347,20 @@ final class HologramEditorLibraryPane {
                         209,
                         () -> projector("library.next"),
                         () -> idle() && ui.library.nativeServerPage() + 1 < ui.library.nativeServerPages(),
-                        () -> projector("library.next_help")).width(40)
+                        () -> projector("library.next_help")).widthRel(.3f)
                             .height(18)));
-        footer.child(
+        actions = new ButtonWidget<?>[] {
             action(
                 311,
                 () -> projector("library.place_current"),
                 ui.library::nativeCanPlaceCurrent,
                 () -> projector("library.place_current_help")).name("place_current_blueprint")
-                    .widthRel(1f)
-                    .height(HologramEditorNativeTheme.PRIMARY_BUTTON_HEIGHT));
-        footer.child(
+                    .height(HologramEditorNativeTheme.PRIMARY_BUTTON_HEIGHT),
             action(
                 141,
                 () -> projector("library.place_selected"),
                 () -> idle() && ui.library.selectedPresetExists() && ui.library.nativeCanReadSelected(),
-                () -> projector("library.place_selected_help")).widthRel(1f)
-                    .height(HologramEditorNativeTheme.PRIMARY_BUTTON_HEIGHT));
-        Flow secondary = Flow.col()
-            .widthRel(1f)
-            .coverChildrenHeight()
-            .childPadding(3);
-        secondary.child(
+                () -> projector("library.place_selected_help")).height(HologramEditorNativeTheme.PRIMARY_BUTTON_HEIGHT),
             actionIcon(
                 203,
                 "network",
@@ -343,16 +368,20 @@ final class HologramEditorLibraryPane {
                 () -> idle() && ui.library.nativeDedicated()
                     && ui.library.selectedPresetExists()
                     && ui.library.nativeCanTransferSelected(),
-                () -> projector("library.transfer_help")).widthRel(1f)
-                    .height(20));
-        secondary.child(
+                () -> projector("library.transfer_help")).height(20),
             action(
                 299,
                 () -> projector("library.discard"),
                 () -> idle() && !ui.session.state().cells.isEmpty(),
-                () -> projector("library.discard_help")).widthRel(1f)
-                    .height(20));
-        footer.child(secondary);
+                () -> projector("library.discard_help")).height(20) };
+        Flow grid = Flow.row()
+            .widthRel(1f)
+            .coverChildrenHeight()
+            .wrap()
+            .childPadding(3)
+            .crossAxisChildPadding(3);
+        for (ButtonWidget<?> button : actions) grid.child(HologramEditorNativeTheme.wrapLabel(button));
+        footer.child(grid);
         page.child(footer);
         ui.shell.registerTarget("library.footer", footer);
         return page;

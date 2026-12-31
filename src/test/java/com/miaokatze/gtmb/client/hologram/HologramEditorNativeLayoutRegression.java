@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import com.cleanroommc.modularui.api.GuiAxis;
+import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widget.sizer.Area;
@@ -45,6 +46,9 @@ public final class HologramEditorNativeLayoutRegression {
     }
 
     public static void run() {
+        workspaceSurvivesMinimizeAndRestore();
+        documentTitleKeepsSpaceDuringTasks();
+        libraryButtonsFitSidebar();
         verifyToolAnchors();
         waitsForParentAxis(GuiAxis.Y, 434, 388);
         waitsForParentAxis(GuiAxis.X, 224, 24);
@@ -61,6 +65,66 @@ public final class HologramEditorNativeLayoutRegression {
             !dock.resizer()
                 .dependsOnChildrenY(),
             "dock height follows the bounded body instead of its children");
+    }
+
+    private static void documentTitleKeepsSpaceDuringTasks() {
+        for (int w = 320; w <= 640; w++) {
+            for (boolean busy : new boolean[] { false, true }) {
+                for (boolean guide : new boolean[] { false, true }) {
+                    boolean captions = HologramEditorShell.headerLabelsFit(w, busy, guide);
+                    int commands = captions ? 66 + 60 + 44 + 44 : 4 * 16;
+                    int fixed = 10 + 12 + 16 + 6 * 4 + commands;
+                    if (guide) fixed += 56 + 3 + 16 + 4;
+                    if (busy) fixed += HologramEditorShell.progressWidth(w) + 4;
+                    SimpleAssert.that(w - fixed >= 16, "document title must not collapse during resize");
+                    if (w == 640) SimpleAssert.that(captions, "wide workstations keep header labels");
+                }
+            }
+        }
+    }
+
+    private static void libraryButtonsFitSidebar() {
+        SimpleAssert.eq(86, HologramEditorLibraryPane.folderWidth(220, 27), "full folder caption");
+        SimpleAssert.eq(100, HologramEditorLibraryPane.actionWidth(220, 70), "two equal action columns");
+        for (int sidebar = 100; sidebar <= 220; sidebar++) {
+            int content = sidebar - 16;
+            for (int title : new int[] { 27, 45 }) {
+                int folder = HologramEditorLibraryPane.folderWidth(sidebar, title);
+                SimpleAssert.eq(content >= title + 22 + 86 ? 86 : 16, folder, "title and collapse stay visible");
+            }
+            for (int minimum : new int[] { 70, 96 }) {
+                int action = HologramEditorLibraryPane.actionWidth(sidebar, minimum);
+                if (content < 2 * minimum + 3) {
+                    SimpleAssert.eq(content, action, "stack actions when a label would not fit");
+                } else {
+                    int used = 2 * action + 3;
+                    SimpleAssert.that(action >= minimum && used <= content && content - used <= 1, "balanced columns");
+                }
+            }
+        }
+    }
+
+    private static void workspaceSurvivesMinimizeAndRestore() {
+        Widget<?> screen = new Widget<>();
+        screen.resizer()
+            .setResized(true);
+        ModularPanel panel = new ModularPanel("workstation").sizeRel(1f)
+            .pos(0, 0);
+        StandardResizer size = panel.resizer();
+        size.initialize(screen.resizer(), screen.resizer());
+        for (int[] step : new int[][] { { 1, 1, 320, 320 }, { 640, 360, 640, 360 }, { 275, 240, 640, 360 },
+            { 640, 99, 640, 360 }, { 1, 1, 640, 360 }, { 320, 240, 427, 320 }, { 1280, 0, 427, 320 },
+            { 380, 304, 400, 320 }, { 380, 320, 380, 320 }, { 320, 324, 320, 324 }, { 960, 540, 960, 540 },
+            { 0, 720, 960, 540 }, { 800, 450, 800, 450 } }) {
+            screen.getArea()
+                .setSize(step[0], step[1]);
+            HologramScreen.fitWorkspacePanel(panel, step[0], step[1]);
+            size.setResized(false);
+            SimpleAssert.that(size.resize(false), "workspace dimensions resolve on every transition");
+            SimpleAssert.eq(step[2], panel.getArea().width, "workspace layout width");
+            SimpleAssert.eq(step[3], panel.getArea().height, "workspace layout height");
+            size.onResized();
+        }
     }
 
     private static void ownedDockedPaperTracksTheResizedSlot() {

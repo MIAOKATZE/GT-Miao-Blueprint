@@ -16,6 +16,7 @@ import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.drawable.UITexture;
+import com.cleanroommc.modularui.drawable.text.TextRenderer;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
@@ -187,9 +188,15 @@ public final class HologramEditorNativeTheme {
         return button.overlay(light(button.getOverlay(), accent, enabled));
     }
 
+    static ButtonWidget<?> wrapLabel(ButtonWidget<?> button) {
+        if (button instanceof PaperButton paper) paper.wrapLabel = true;
+        return button;
+    }
+
     private static final class PaperButton extends ButtonWidget<PaperButton> {
 
         private boolean active = true;
+        private boolean wrapLabel;
         private final BooleanSupplier available;
         private IntSupplier accent = () -> 0;
         private BooleanSupplier expandedLabel;
@@ -229,8 +236,36 @@ public final class HologramEditorNativeTheme {
                 int ink = !available() ? palette.textDisabled()
                     : onPrimary ? palette.textOnPrimary() : surface == Surface.ROW ? palette.textBody() : DARK_TEXT;
                 int inset = surface == Surface.ROW ? 4 : 2;
+                String caption = text.get();
+                int split = wrapLabel && caption != null ? caption.indexOf(' ', caption.length() / 2) : -1;
+                if (split > 0 && height >= 20
+                    && TextRenderer.getFontRenderer()
+                        .getStringWidth(caption) > width - 2 * inset) {
+                    int top = y + (height - 18) / 2;
+                    UiBehaviors.drawFittedSingleLine(
+                        caption.substring(0, split),
+                        x + inset,
+                        top,
+                        width - 2 * inset,
+                        9,
+                        ink,
+                        onPrimary,
+                        Alignment.Center,
+                        false);
+                    UiBehaviors.drawFittedSingleLine(
+                        caption.substring(split + 1),
+                        x + inset,
+                        top + 9,
+                        width - 2 * inset,
+                        9,
+                        ink,
+                        onPrimary,
+                        Alignment.Center,
+                        false);
+                    return;
+                }
                 UiBehaviors.drawFittedSingleLine(
-                    text.get(),
+                    caption,
                     x + inset,
                     y,
                     width - 2 * inset,

@@ -14,6 +14,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
+import com.cleanroommc.modularui.screen.ModularPanel;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramControllerFormation;
 import com.miaokatze.gtmb.hologram.HologramControllerTarget;
@@ -3026,6 +3027,25 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 }
             }
             if (workspaceMount.isValid()) workspaceMount.scheduleResize();
+        }
+    }
+
+    @Override
+    protected void resizePanel(int width, int height) {
+        if (workspaceMount != null) fitWorkspacePanel(panel(), width, height);
+    }
+
+    static void fitWorkspacePanel(ModularPanel panel, int width, int height) {
+        // Four stacked actions and the surrounding controls take 281 px. Leave room for a 38 px row.
+        // ProjectorPanel.transform fits this logical panel to the actual viewport for both drawing and input.
+        final int minHeight = 320;
+        if (width < 320 || height < 240) {
+            // Below Minecraft's minimum GUI size during minimize/restore, keep the last usable layout.
+            panel.size(Math.max(320, panel.getArea().width), Math.max(minHeight, panel.getArea().height));
+        } else if (height < minHeight) {
+            panel.size(Math.round(width * (float) minHeight / height), minHeight);
+        } else {
+            panel.sizeRel(1f);
         }
     }
 

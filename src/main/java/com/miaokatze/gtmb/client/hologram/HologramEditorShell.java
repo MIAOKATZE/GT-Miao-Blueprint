@@ -23,6 +23,7 @@ import com.cleanroommc.modularui.screen.viewport.LocatedWidget;
 import com.cleanroommc.modularui.screen.viewport.TransformationMatrix;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.sizer.Area;
+import com.cleanroommc.modularui.widget.sizer.Unit;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Expandable;
 import com.cleanroommc.modularui.widgets.ListWidget;
@@ -73,6 +74,7 @@ final class HologramEditorShell {
     private Flow launchers;
     private boolean launchersExpanded, launchersCompact;
     private HologramEditorTaskProgress taskProgress;
+    private IWidget guideChip;
     private ButtonWidget<?> headerExit;
     private IWidget footer;
     private IFocusedWidget savedFocus;
@@ -346,6 +348,7 @@ final class HologramEditorShell {
     }
 
     private IWidget buildDocumentBar() {
+        guideChip = ui.guide.buildChip();
         Flow bar = HologramEditorNativeTheme.collapsingFlow(GuiAxis.X)
             .name("editor_native_document_bar")
             .widthRel(1f)
@@ -378,7 +381,7 @@ final class HologramEditorShell {
                         .height(10)));
         // Tasks share the existing document row; their arrival must never move the mode bar or canvas.
         bar.child(
-            taskProgress.widthRel(.35f)
+            taskProgress.width(() -> progressWidth(host.getArea().width), Unit.Measure.PIXEL)
                 .height(20));
         bar.child(
             headerButton(
@@ -393,7 +396,7 @@ final class HologramEditorShell {
         bar.child(headerButton(projector("editor.tutorial"), "tutorial", ui.guide::openLessons, () -> true));
         bar.child(headerButton(projector("editor.save"), "save", () -> selectDockPage(7), ui.workspaces::blueprint));
         bar.child(headerButton(projector("editor.exit"), "back", ui.router::closeRoot, () -> true));
-        bar.child(ui.guide.buildChip());
+        bar.child(guideChip);
         return bar;
     }
 
@@ -407,6 +410,18 @@ final class HologramEditorShell {
         if (ui.workspaces.blueprint() && (title.isEmpty() || "全息构造器".equals(title)))
             return ui.session.state().cells.isEmpty() ? projector("editor.untitled") : projector("editor.draft");
         return title.isEmpty() ? projector("editor.controller") : title;
+    }
+
+    static int progressWidth(int width) {
+        // Icon-only actions, the guide chip, margins and one icon-width of title need 225 px.
+        return Math.max(0, Math.min(Math.round((width - 10) * .35f), width - 225));
+    }
+
+    static boolean headerLabelsFit(int width, boolean progress, boolean collapsedGuide) {
+        // Full-size actions and their margins use 276 px. The guide chip and progress bar are optional.
+        int available = width - 276 - (collapsedGuide ? 79 : 0);
+        if (progress) available -= 4 + progressWidth(width);
+        return available >= HologramEditorNativeTheme.ICON_BUTTON;
     }
 
     private IWidget headerButton(String name, String icon, Runnable action, BooleanSupplier visible) {
@@ -423,10 +438,15 @@ final class HologramEditorShell {
                 && ui.processing.processingReady()
                 && !ui.session.state().cells.isEmpty());
         registerTarget("header." + icon, button);
+        int full = "library".equals(icon) ? 66 : "tutorial".equals(icon) ? 60 : 44;
+        if (major) HologramEditorNativeTheme
+            .railPresentation(button, () -> button.getArea().width > HologramEditorNativeTheme.ICON_BUTTON);
         return new ParentWidget<>()
             .width(
-                "library".equals(icon) ? 66
-                    : "tutorial".equals(icon) ? 60 : major ? 44 : HologramEditorNativeTheme.ICON_BUTTON)
+                () -> major && headerLabelsFit(host.getArea().width, taskProgress.isEnabled(), guideChip.isEnabled())
+                    ? full
+                    : HologramEditorNativeTheme.ICON_BUTTON,
+                Unit.Measure.PIXEL)
             .height(major ? 20 : HologramEditorNativeTheme.ICON_BUTTON)
             .setEnabledIf(w -> visible.getAsBoolean())
             .child(button);
@@ -731,7 +751,7 @@ final class HologramEditorShell {
         libraryBody.child(
             new ParentWidget<>().sizeRel(1f)
                 .expanded()
-                .child(library.build()));
+                .child(library.build(libraryWidth)));
         if (libraryBody.isValid()) libraryBody.scheduleResize();
     }
 
@@ -1075,6 +1095,7 @@ final class HologramEditorShell {
         if (libraryWidth != width) {
             libraryWidth = width;
             libraryBody.width(width);
+            library.resize(width);
             root.scheduleResize();
         }
         int librarySpace = ui.workspaces.blueprint() ? libraryDrawer.isExpanded() ? libraryWidth : 18 : 0;
