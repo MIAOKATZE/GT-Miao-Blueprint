@@ -25,6 +25,7 @@ import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
+import com.gtnewhorizon.gtnhlib.util.FilesUtil;
 import com.miaokatze.gtmb.common.util.BlueprintWebsite;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramBusinessWirePolicy;
@@ -799,6 +800,14 @@ final class HologramLibraryClient {
     HologramClientLibrary privateStore() {
         ensureStore();
         return store;
+    }
+
+    void openLocalFolder() {
+        HologramClientLibrary library = privateStore();
+        work(() -> FilesUtil.openUri(library.folderUri()), error -> {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Could not open local blueprint folder", error);
+            HologramClient.selectionNotice(HologramUiText.projector("library.open_folder_failed"));
+        });
     }
 
     /** Rendering only reads this small mirror; it must never initialize or read the disk store. */

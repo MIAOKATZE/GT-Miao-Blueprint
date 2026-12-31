@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -829,6 +830,11 @@ final class HologramClientLibrary {
 
     Path directory() {
         return directory;
+    }
+
+    URI folderUri() throws IOException {
+        return Files.createDirectories(directory)
+            .toUri();
     }
 
     static final class LastSource {

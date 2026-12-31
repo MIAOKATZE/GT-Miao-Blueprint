@@ -23,10 +23,10 @@ import com.cleanroommc.modularui.drawable.text.TextRenderer;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.ParentWidget;
-import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.PagedWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.miaokatze.miaoui.widget.MiaoButton;
 
 /** Independent library sidebar and save dock, sharing the original library action owners. */
 final class HologramEditorLibraryPane {
@@ -169,15 +169,18 @@ final class HologramEditorLibraryPane {
                 .height(20)
                 .childPadding(3)
                 .child(
-                    new Widget<>().size(HologramEditorNativeTheme.ICON_SIZE)
-                        .overlay(
-                            (context, x, y, width, height, theme) -> HologramEditorIcons
-                                .draw("library", x, y, width, false, true, false, false)))
-                .child(
                     HologramEditorNativeTheme.label(() -> projector("library.title"), HologramEditorNativeTheme.TITLE)
                         .name("library_title")
                         .expanded()
                         .height(20))
+                .child(
+                    new MiaoButton(HologramEditorTheme.SKIN).name("library_open_folder")
+                        .variant(MiaoButton.Variant.TOOL_SQUARE)
+                        .icon("folder")
+                        .size(HologramEditorNativeTheme.ICON_BUTTON)
+                        .availableIf(this::canOpenExternal)
+                        .action(HologramLibraryClient.INSTANCE::openLocalFolder)
+                        .tooltipBuilder(t -> t.addLine(projector("library.open_folder_help"))))
                 .child(
                     HologramEditorNativeTheme
                         .flatIconButton(
@@ -190,7 +193,7 @@ final class HologramEditorLibraryPane {
         ButtonWidget<?> website = action(
             309,
             () -> projector("library.website"),
-            this::websiteReady,
+            this::canOpenExternal,
             () -> projector("library.website_help")).name("library_website")
                 .expanded()
                 .height(20);
@@ -708,7 +711,7 @@ final class HologramEditorLibraryPane {
         return idle() && !ui.library.browsePreviewActive();
     }
 
-    private boolean websiteReady() {
+    private boolean canOpenExternal() {
         return !ui.session.isTutorial() && ui.session.pendingSequence() < 0
             && !HologramBackgroundTasks.busy()
             && !HologramLibraryClient.INSTANCE.busy();

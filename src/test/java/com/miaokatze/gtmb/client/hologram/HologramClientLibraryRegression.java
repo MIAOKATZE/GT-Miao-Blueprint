@@ -551,13 +551,21 @@ public final class HologramClientLibraryRegression {
     }
 
     private static void exercise() throws Exception {
-        Path game = Files.createTempDirectory("gtmb-client-library-");
+        Path game = Files.createTempDirectory("gtmb 蓝图 #1%-");
         try {
             Path oldDirectory = Files.createDirectories(game.resolve("config/gtmb/client-blueprints"));
             Path oldFile = oldDirectory.resolve("local_11111111-1111-1111-1111-111111111111.json");
             byte[] oldBytes = json("Old directory only", null);
             Files.write(oldFile, oldBytes);
             HologramClientLibrary library = new HologramClientLibrary(game);
+            Path folder = game.resolve("MiaoBlueprints");
+            Files.createFile(folder);
+            reject(library::folderUri, "a regular file must never be launched as a folder");
+            Files.delete(folder);
+            var uri = library.folderUri();
+            SimpleAssert.that(Files.isDirectory(folder), "the shortcut works before the first save");
+            SimpleAssert.eq(folder.toAbsolutePath(), java.nio.file.Paths.get(uri), "instance folder URI round trip");
+            SimpleAssert.eq(uri, library.folderUri(), "opening an existing folder keeps the same destination");
             SimpleAssert.eq(
                 0,
                 library.list()
