@@ -286,6 +286,7 @@ public final class HologramDock implements CameraOverlay {
         try {
             showingTip = !grabbed && !animating && hovered != Action.NONE && now - hoverSince >= TIP_NS;
             HologramDockPainter.draw(face, left, top, w, h, showingTip);
+            HologramWorldGuide.reserve(left, top, face.width(), reveal);
         } finally {
             if (animating) GL11.glPopAttrib();
         }

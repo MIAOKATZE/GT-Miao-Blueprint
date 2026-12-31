@@ -62,7 +62,7 @@ final class HologramDockActions {
         }
         if (HologramClient.areaProjectorWorld() && HologramClient.localAreaRenderSelection() != null)
             return HologramClient.continuousActive() ? Context.POLYGON : Context.AREA;
-        if (HologramIsoSite.get() != null && HologramIsoSite.idleInput()) return Context.SITE;
+        if (HologramIsoSite.ownsGuide()) return HologramIsoSite.get() != null ? Context.SITE : Context.NONE;
         // Legacy remote placement snapshots are display-only. Their position commands are retired.
         if (HologramClient.worldStage() == HologramWorldFlow.Stage.WORKSPACE
             && cut.mode() == HologramCutInput.Mode.BLUEPRINT

@@ -20,7 +20,8 @@ tasks.withType<Test>().configureEach {
     exclude("**/HologramRegressionTest*.class")
 }
 
-val hologramTestClasspath = sourceSets.getByName("test").runtimeClasspath +
+val gtmbTestSources = extensions.getByType<SourceSetContainer>().getByName("test")
+val hologramTestClasspath = gtmbTestSources.runtimeClasspath +
     configurations.detachedConfiguration(
         dependencies.create("com.github.GTNewHorizons:NotEnoughItems:${packVersion("NotEnoughItems")}:dev"),
         dependencies.create("com.github.GTNewHorizons:CodeChickenCore:1.4.24:dev"),
@@ -106,6 +107,7 @@ mapOf(
     "runMeOutputDisplayTest" to "com.miaokatze.gtmb.client.hologram.HologramMeOutputDisplayRegression",
     "runStockFacingDispatchTest" to "com.miaokatze.gtmb.client.hologram.HologramStockFacingDispatchRegression",
     "runLiveControllerSiteTest" to "com.miaokatze.gtmb.hologram.HologramLiveControllerSiteRegression",
+    "runDistantSiteExitRegression" to "com.miaokatze.gtmb.client.hologram.HologramLockedProjectionLifetimeTest",
     "runCarriedMaterialTest" to "com.miaokatze.gtmb.hologram.HologramMaterialStockRegression",
     "runControllerSelectionRegression" to "com.miaokatze.gtmb.hologram.HologramControllerSelectionRegression",
     "runAssemblyWireRegression" to "com.miaokatze.gtmb.hologram.HologramAssemblyWireRegression",
@@ -233,7 +235,7 @@ apply(from = "gradle/licensing.gradle.kts")
 tasks.register<JavaExec>("runNativeBlueprintCodecTest") {
     group = "verification"
     mainClass = "com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintCodecRegression"
-    classpath = sourceSets.test.get().runtimeClasspath
+    classpath = gtmbTestSources.runtimeClasspath
     dependsOn(tasks.named("testClasses"))
     systemProperty("java.awt.headless", "true")
 }

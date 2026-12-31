@@ -262,7 +262,8 @@ public class HologramLockedProjectionLifetimeTest {
             if (oldCasing == null)
                 gregtech.api.GregTechAPI.sBlockCasings12 = blank(gregtech.common.blocks.BlockCasings12.class);
             if (oldMachines == null) gregtech.api.GregTechAPI.sBlockMachines = net.minecraft.init.Blocks.iron_block;
-            checkSite(f);
+            checkSite(f, false);
+            checkSite(f, true);
             checkRepeat(f);
         } finally {
             gregtech.api.GregTechAPI.sBlockCasings12 = oldCasing;
@@ -304,7 +305,7 @@ public class HologramLockedProjectionLifetimeTest {
         assertFalse(submission.current(f.local, f.mc), "the previous material confirmation cannot be reused");
     }
 
-    private static void checkSite(Fixture f) throws Exception {
+    private static void checkSite(Fixture f, boolean dismiss) throws Exception {
         var site = blank(HologramIsoSite.class);
         var screen = blank(HologramScreen.class);
         var tile = blank(gregtech.api.metatileentity.BaseMetaTileEntity.class);
@@ -360,7 +361,12 @@ public class HologramLockedProjectionLifetimeTest {
             HologramIsoSite
                 .constructionReply(screen, com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase.STOPPED);
             assertSame(target, HologramIsoSite.retainedDisplay());
-            HologramIsoSite.constructionReply(screen, complete);
+            if (dismiss) {
+                assertNull(HologramIsoSite.get());
+                assertTrue(HologramIsoSite.outOfReach());
+                assertTrue(HologramIsoSite.dismiss(), "Esc releases a distant, partially completed preview");
+                assertFalse(HologramIsoSite.dismiss(), "next Esc belongs to Minecraft");
+            } else HologramIsoSite.constructionReply(screen, complete);
             assertFalse(HologramIsoSite.hasTarget());
             assertNull(HologramIsoSite.retainedDisplay());
         } finally {

@@ -30,6 +30,8 @@ final class HologramIsoSite {
     final long formation;
     Page page = Page.OVERVIEW;
     boolean dirty;
+    private String result = "";
+    private Phase resultPhase;
     final HologramIsoSiteEditor editor = new HologramIsoSiteEditor(this);
     final HologramIsoSiteDifference difference = new HologramIsoSiteDifference();
     final HologramIsoSiteImpact impact = new HologramIsoSiteImpact();
@@ -160,6 +162,21 @@ final class HologramIsoSite {
         if (phase == Phase.COMPLETE && owns(owner)) clear(false);
     }
 
+    /** Keep the actual receipt on its own preview only. Never derive skipped counts from a client scan. */
+    static void rememberResult(HologramScreen owner, Phase phase, String status) {
+        if (!owns(owner)) return;
+        active.result = phase == Phase.COMPLETE ? "" : status;
+        active.resultPhase = phase;
+    }
+
+    static String result() {
+        return !ownsGuide() || active.screen.stockNativePending() ? "" : active.result;
+    }
+
+    static Phase resultPhase() {
+        return active == null ? null : active.resultPhase;
+    }
+
     static boolean hatchAt(HologramState state, HologramAdjustPick.Pick hit) {
         int rank = new HologramRenderGeometry(state).ordinalAt(hit.x, hit.y, hit.z);
         return rank >= 0 && HologramLocalControllerEdits.isNativeHatch(state.cells.get(rank).targetStack);
@@ -211,6 +228,68 @@ final class HologramIsoSite {
 
     static boolean hasTarget() {
         return active != null;
+    }
+
+    /** A parked preview can be dismissed even outside block reach. Never use this to grant editing. */
+    static boolean ownsGuide() {
+        return active != null && idleInput() && !HologramLibraryClient.INSTANCE.quickInProgress();
+    }
+
+    static boolean dismiss() {
+        if (!ownsGuide()) return false;
+        clear(false);
+        return true;
+    }
+
+    static boolean outOfReach() {
+        return active != null && !near(Minecraft.getMinecraft(), active.x, active.y, active.z);
+    }
+
+    enum Guide {
+        NONE,
+        DISTANT,
+        TOOL,
+        PREPARING,
+        PENDING,
+        READ_ONLY,
+        READY
+    }
+
+    static Guide guideState() {
+        if (!ownsGuide()) return Guide.NONE;
+        var site = get();
+        if (site == null) return outOfReach() ? Guide.DISTANT : Guide.TOOL;
+        if (site.editor.pending()) return Guide.PENDING;
+        if (!site.screen.siteReady()) return Guide.PREPARING;
+        return site.editable() ? Guide.READY : Guide.READ_ONLY;
+    }
+
+    static void guide(java.util.List<String> lines, boolean panel) {
+        var state = guideState();
+        if (state == Guide.NONE) return;
+        if (result().isEmpty()) {
+            var frame = active.screen.siteFrame();
+            String name = frame == null ? "" : frame.data.getString("title");
+            String label = HologramUiText.projectorOr("view.onsite", "In-place preview");
+            lines.add(
+                com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD.Tone.TITLE
+                    .paint(name.isEmpty() ? label : name + " · " + label));
+        }
+        String warning = switch (state) {
+            case DISTANT -> HologramClient.text("guide.siteFar", "Move closer to the controller to check materials");
+            case TOOL -> HologramClient.text("guide.siteTool", "Check the active projector and controller");
+            case PREPARING -> HologramClient.text("guide.preparing", "Preparing preview…");
+            case PENDING -> tr("unapplied", "Apply your channel or hatch changes before checking materials.");
+            case READ_ONLY -> HologramClient.text("guide.siteReadOnly", "This preview is read-only");
+            default -> "";
+        };
+        if (!warning.isEmpty())
+            lines.add(com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD.Tone.WARNING.paint(warning));
+        if (panel) return;
+        if (state == Guide.READY) lines
+            .add(HologramClient.text("guide.siteRetained", "Shift+right-click: check materials · Esc: leave preview"));
+        else lines.add(HologramClient.text("guide.siteExit", "Esc: leave preview"));
+        if (get() != null) HologramIsometricCamera.INSTANCE.guide(lines);
     }
 
     static HologramIsoSite get() {

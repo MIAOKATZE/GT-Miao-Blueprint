@@ -70,7 +70,7 @@ final class HologramProjectionInput {
     }
 
     static boolean firstPerson(Minecraft mc, int button) {
-        boolean site = !LOCAL.locked() && HologramIsoSite.hasTarget();
+        boolean site = !LOCAL.locked() && HologramIsoSite.ownsGuide();
         if (!site && (!LOCAL.locked() || !LOCAL.carried())) return false;
         if (button != 0 && button != 1 || HologramClient.shiftHeld()) return false;
         var held = mc.thePlayer.getHeldItem();

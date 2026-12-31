@@ -427,10 +427,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         }
         if (HologramIsoStructure.INSTANCE.escape()) return;
         if (HologramAdjust.INSTANCE.escape()) return;
-        if (HologramIsoSite.get() != null && !HologramFieldScreen.retainsSite()) {
-            HologramIsoSite.clear(false);
-            return;
-        }
+        if (!HologramFieldScreen.retainsSite() && HologramIsoSite.dismiss()) return;
         closeFromKey();
     }
 
@@ -756,6 +753,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
                     key));
             return;
         }
+        if (!HologramClient.isoKeyBound(key)) return;
         lines.add(
             String.format(
                 HologramClient.text(

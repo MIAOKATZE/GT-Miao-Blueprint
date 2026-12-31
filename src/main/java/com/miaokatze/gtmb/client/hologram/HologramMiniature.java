@@ -134,6 +134,7 @@ final class HologramMiniature implements CameraOverlay {
                 nextSample = now + 16_000_000L;
             }
         }
+        HologramWorldGuide.reserve(left, top, width + 12, folded ? 26 : height + 28);
         HologramDockPainter.withTheme(() -> paint(panel, x, y));
     }
 
@@ -261,6 +262,10 @@ final class HologramMiniature implements CameraOverlay {
             && x < left + 6 + width
             && y >= top + 22
             && y < top + 22 + height;
+    }
+
+    boolean enlarged() {
+        return large;
     }
 
     boolean overImage() {

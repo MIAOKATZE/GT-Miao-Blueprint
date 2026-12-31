@@ -162,6 +162,7 @@ final class HologramChoicePanel implements CameraOverlay {
             dock.shownHeight(),
             dock.sliceBar(),
             dock.minimapBounds())) return false;
+        HologramWorldGuide.reserve(left, top, width, height);
         if (!keepPage && (hatch || !input.focused()) && (changed || previous != current))
             offset = current < 0 ? 0 : current / rows * rows;
         offset = Math.max(0, Math.min(offset, Math.max(0, count - rows)));

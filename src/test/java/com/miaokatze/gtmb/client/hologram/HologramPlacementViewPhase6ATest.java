@@ -584,7 +584,9 @@ class HologramPlacementViewPhase6ATest {
         String clear = "HologramIsoSite.clear";
         for (String route : new String[] { "HologramFieldScreen.finish", "HologramFieldScreen.onGuiClosed",
             "HologramIsometricCamera.clearTrace" }) assertFalse(refs(route).contains(clear), route);
-        assertTrue(refs("HologramIsometricCamera.escapeFromKey").contains(clear));
+        for (String route : new String[] { "HologramIsometricCamera.escapeFromKey", "HologramClient.worldEscape" })
+            assertTrue(refs(route).contains("HologramIsoSite.dismiss"), route);
+        assertTrue(refs("HologramIsoSite.dismiss").contains(clear));
     }
 
     // Direct compiled wiring; the separate click may delegate to a helper. This does not simulate live input.

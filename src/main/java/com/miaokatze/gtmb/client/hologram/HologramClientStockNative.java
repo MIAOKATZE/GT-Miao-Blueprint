@@ -160,6 +160,16 @@ public final class HologramClientStockNative {
         private final Wire wire;
         private Attempt active;
         private String terminalHud = "";
+        private Phase terminalPhase;
+
+        Phase hudPhase() {
+            return active == null ? terminalPhase : Phase.ACTIVE;
+        }
+
+        boolean stopping() {
+            return active != null && active.stopSent;
+        }
+
         private Context terminalContext;
         private long terminalAt;
 
@@ -298,11 +308,10 @@ public final class HologramClientStockNative {
                         attempt.operationLabel(),
                         attempt.placed))
                     + (reason.isEmpty() ? "" : " " + reason);
-                case STOPPED -> projectorOr(
-                    "stock.stopped",
-                    "%1$s已停止，已确认 %2$s 格。",
-                    attempt.operationLabel(),
-                    attempt.placed) + (reason.isEmpty() ? "" : " " + reason);
+                case STOPPED -> attempt.placing() && attempt.placed > 0 && "施工受阻，已提交结果保留。".equals(reply.reason())
+                    ? projectorOr("stock.partial", "施工受阻，已建 %s 格保留。跳过数量见聊天栏。", attempt.placed)
+                    : projectorOr("stock.stopped", "%1$s已停止，已确认 %2$s 格。", attempt.operationLabel(), attempt.placed)
+                        + (reason.isEmpty() ? "" : " " + reason);
                 case RECOVERY_PENDING -> projectorOr(
                     "stock.recovery_pending",
                     "%1$s结果待核定，已确认 %2$s 格。",
@@ -311,7 +320,11 @@ public final class HologramClientStockNative {
                 case REFUSED -> reason.isEmpty() ? projectorOr("stock.submit_failed", "未提交施工，请检查当前状态后重试。") : reason;
                 default -> reason;
             };
-            rememberTerminal(attempt.context, status, now);
+            // A retained site's own result must disappear immediately when the player switches tools or dismisses it.
+            if (reply.phase() != Phase.COMPLETE && attempt.owner.view instanceof HologramScreen owner
+                && HologramIsoSite.owns(owner)) {
+                HologramIsoSite.rememberResult(owner, reply.phase(), status);
+            } else rememberTerminal(attempt.context, reply.phase(), status, now);
             if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice.accept(status);
             if (attempt.placed > 0 || reply.phase() == Phase.COMPLETE
                 || reply.phase() == Phase.STOPPED && attempt.placing() && !reason.isEmpty())
@@ -354,7 +367,11 @@ public final class HologramClientStockNative {
         boolean cancelHere(Context context, long now) {
             if (!pendingHere(context)) return false;
             if (active.beginSent) return stopOnce(active);
-            rememberTerminal(context, projectorOr("stock.reason_cancelled", "Cancelled before placement."), now);
+            rememberTerminal(
+                context,
+                Phase.STOPPED,
+                projectorOr("stock.reason_cancelled", "Cancelled before placement."),
+                now);
             discard(active);
             return true;
         }
@@ -375,8 +392,9 @@ public final class HologramClientStockNative {
                 && now - terminalAt < TimeUnit.SECONDS.toNanos(3) ? terminalHud : "";
         }
 
-        private void rememberTerminal(Context context, String status, long now) {
+        private void rememberTerminal(Context context, Phase phase, String status, long now) {
             terminalContext = context;
+            terminalPhase = phase;
             terminalHud = status;
             terminalAt = now;
         }

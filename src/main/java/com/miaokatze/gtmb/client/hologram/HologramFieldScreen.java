@@ -23,6 +23,7 @@ final class HologramFieldScreen extends HudPointerScreen {
     private ItemStack initialTool;
     private String toolId;
     private final boolean empty;
+    private final java.util.List<String> guidance = new java.util.ArrayList<>(4);
     private final HologramFieldCursor cursor = new HologramFieldCursor();
 
     static boolean emptyDraft() {
@@ -102,16 +103,6 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (owner != null || mc.currentScreen != null || mc.gameSettings.thirdPersonView != 0) return;
         int w = screen.getScaledWidth(), h = screen.getScaledHeight();
         inset(mc).draw(w, h, -1, -1, now, partial);
-        if (HologramIsoSite.retainedDisplay() == null && !HologramLocalPlacement.INSTANCE.activeHeld()
-            && !emptyEligible(mc)) return;
-        HologramDockPainter.withTheme(() -> {
-            String key = "Shift+" + HologramIsometricCamera.INSTANCE.toggleLabel();
-            int size = Math.min(98, Math.max(68, mc.fontRenderer.getStringWidth(key) + 32));
-            int x = w - size - 4, y = h / 2 - 12;
-            HologramEditorTheme.PANEL.draw((float) x, y, size, 24);
-            HologramEditorIcons.draw("structure", x + 6, y + 6, 12, false, true, false, false);
-            HologramDockPainter.label(key, x + 21, y + 3, size - 25, 18, HologramEditorTheme.TITLE);
-        });
     }
 
     static boolean open() {
@@ -362,44 +353,39 @@ final class HologramFieldScreen extends HudPointerScreen {
         inset(mc).draw(width, height, x, y, now, partialTicks);
         HologramDock.INSTANCE.draw(resolution, now);
         cursor.stroke.draw();
-        String keys = HologramClient.text("field.keys", "%s: ISO · Esc/%2$s: close panel")
-            .replace(
-                "%2$s",
-                net.minecraft.client.settings.GameSettings
-                    .getKeyDisplayString(mc.gameSettings.keyBindInventory.getKeyCode()))
-            .replace("%s", HologramIsometricCamera.INSTANCE.toggleLabel());
-        int left = insetRight() + 6;
-        int room = width - left - 8;
-        if (fontRendererObj.getStringWidth(keys) > room)
-            keys = HologramIsometricCamera.INSTANCE.toggleLabel() + "  ISO · Esc";
-        hint(keys, left, room, 8);
-        if (mini.overImage()) {
-            hint(
-                HologramClient.text("field.camera", "Wheel zoom · RMB orbit · MMB pan · X slice · Alt+wheel depth"),
-                left,
-                room,
-                21);
-        } else if (HologramHatchTrayModel.WORLD.armed()) {
-            hint(HologramClient.text("field.paint", "Click to replace · Ctrl repeat"), left, room, 21);
-        } else if (HologramIsoSite.hasTarget() || HologramLocalPlacement.INSTANCE.carried()) {
-            hint(
-                HologramClient.text("field.points", "%s + click same type · Ctrl select · Shift range")
-                    .replace(
-                        "%s",
-                        HologramEditorBindings.shared()
-                            .shortcut("sameType")),
-                left,
-                room,
-                21);
+        var stock = HologramClientStockNative.OWNER;
+        var context = HologramClient.stockContext(mc);
+        String status = context == null ? "" : stock.worldStatus(context, now);
+        var phase = status.isEmpty() ? HologramIsoSite.resultPhase() : stock.hudPhase();
+        if (status.isEmpty()) status = HologramIsoSite.result();
+        guidance.clear();
+        if (context != null && !stock.pendingHere(context)) HologramIsoSite.guide(guidance, true);
+        boolean armed = HologramHatchTrayModel.WORLD.armed();
+        if (armed) guidance.add(HologramClient.text("field.paint", "Click to replace · Ctrl repeat"));
+        else if (mini.overImage()) guidance
+            .add(HologramClient.text("field.camera", "Wheel zoom · RMB orbit · MMB pan · X slice · Alt+wheel depth"));
+        else if (HologramIsoSite.get() != null || HologramLocalPlacement.INSTANCE.carried()) guidance.add(
+            HologramClient.text("field.points", "%s + click same type · Ctrl select · Shift range")
+                .replace(
+                    "%s",
+                    HologramEditorBindings.shared()
+                        .shortcut("sameType")));
+        if (armed) guidance.add(HologramClient.text("field.cancelPaint", "Esc: stop replacing"));
+        else if (mini.enlarged()) guidance.add(HologramClient.text("field.shrink", "Esc: shrink preview"));
+        else {
+            String key = HologramIsometricCamera.INSTANCE.toggleLabel();
+            int inventory = mc.gameSettings.keyBindInventory.getKeyCode();
+            if (empty || !HologramClient.isoKeyBound(key) || inventory == Keyboard.KEY_NONE)
+                guidance.add(HologramClient.text("field.close", "Esc: close panel"));
+            else guidance.add(
+                HologramClient.text("field.keys", "%s: ISO · Esc/%2$s: close panel")
+                    .replace("%2$s", net.minecraft.client.settings.GameSettings.getKeyDisplayString(inventory))
+                    .replace("%s", key));
         }
-    }
-
-    private void hint(String line, int left, int room, int y) {
-        int length = fontRendererObj.getStringWidth(line);
-        if (length > room) return;
-        int center = Math.max(width / 2, left + length / 2);
-        int half = (length + 1) / 2 + 5;
-        drawRect(center - half, y - 2, center + half, y + 11, 0xa8191715);
-        drawCenteredString(fontRendererObj, line, center, y, 0xfff3da);
+        HologramWorldGuide.offer(
+            guidance,
+            status,
+            HologramWorldGuide.tone(phase),
+            com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD.Priority.ACTIVE);
     }
 }

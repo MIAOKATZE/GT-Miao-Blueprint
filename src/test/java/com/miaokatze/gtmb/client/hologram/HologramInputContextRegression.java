@@ -66,8 +66,8 @@ public final class HologramInputContextRegression {
             !HologramInputContext.selectionTool("projector", ""),
             "an unidentified held stack cannot mark an identified selection");
         SimpleAssert.that(
-            HologramWorldGuide.highlight("区域框选 · Ctrl+Shift 减选 · Esc 退出", "\u00a7b")
-                .contains("\u00a7eCtrl+Shift\u00a7r\u00a7b"),
+            com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD.key("Ctrl+Shift", "减选")
+                .contains("§eCtrl+Shift§r"),
             "world guidance colors complete shortcuts without splitting their modifiers");
     }
 

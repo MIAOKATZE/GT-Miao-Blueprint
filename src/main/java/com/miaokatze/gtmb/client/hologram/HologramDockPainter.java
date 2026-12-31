@@ -327,6 +327,7 @@ final class HologramDockPainter {
         top = Math.max(0, Math.min(top, screenHeight - height));
         GL11.glColor4f(1, 1, 1, 1);
         face.tooltipTop = top;
+        HologramWorldGuide.reserve(left, top, width, height);
         HologramEditorTheme.PANEL.draw((float) left, top, width, height);
         for (int i = 0; i < lines.size(); i++)
             label(lines.get(i), left + 7, top + 5 + 11 * i, width - 14, 11, HologramEditorTheme.TEXT);

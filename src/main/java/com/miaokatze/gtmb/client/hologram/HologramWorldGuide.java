@@ -5,20 +5,21 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.MovingObjectPosition;
 
 import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.GL11;
 
-import cpw.mods.fml.common.Loader;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase;
+import com.miaokatze.gtmb.hologram.HologramWorldFlow;
+import com.miaokatze.miaokatzecore.api.ui.component.UiRect;
+import com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD;
+import com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD.Priority;
+import com.miaokatze.miaokatzecore.api.ui.hud.MiaoTopHUD.Tone;
 
 /** Contextual world guidance shares one centered, width-bounded top panel. */
 final class HologramWorldGuide {
@@ -37,14 +38,13 @@ final class HologramWorldGuide {
         }
     }
 
-    private static RenderWitness lastRenderWitness;
-
-    private static final Pattern KEYS = Pattern.compile(
-        "Ctrl\\s*\\+\\s*(?:Shift\\s*\\+\\s*G|G|left-click|左[键鍵])|Shift\\s*\\+\\s*(?:click|点击|點擊)"
-            + "|(?:Ctrl\\s*\\+\\s*Shift|Shift\\s*\\+\\s*Alt|Shift|Alt)\\s*\\+\\s*(?:right-click|right|右击|右键|右鍵)"
-            + "|Ctrl\\s*\\+\\s*Shift|Ctrl\\s*\\+\\s*[ZYR]|Alt\\s*\\+\\s*(?:Up/Down|上下|滚轮|scroll)"
-            + "|Shift(?:\\s*\\+\\s*(?:右击|右键|右鍵)|-right-click)|Alt-right-click"
-            + "|Left/right|[Rr]ight-click|左键|右键|右鍵|右击|方向键|Arrows|\\b(?:Ctrl|Shift|Alt|Esc|Delete|B|V|R)\\b");
+    private static final String ID = "gtmb:projector";
+    private static final MiaoTopHUD.Handle HUD = MiaoTopHUD.open(ID);
+    private static final UiRect[] NONE = new UiRect[0];
+    private static MiaoTopHUD.Card card;
+    private static List<String> previous;
+    private static String previousResult;
+    private static Tone previousTone;
 
     private static final String[] AXES = { "↑ +Z   → -X", "↑ -X   → -Z", "↑ -Z   → +X", "↑ +X   → +Z" };
 
@@ -91,7 +91,7 @@ final class HologramWorldGuide {
         if (face.structureActive) return;
         String hint = face.guideKey();
         if (hint != null) {
-            draw(placementGuide(face, hint, screen), screen, true);
+            drawDock(placementGuide(face, hint, screen), screen);
             return;
         }
         clearPlacementGuide();
@@ -104,22 +104,20 @@ final class HologramWorldGuide {
             var progress = HologramClientProgress.view("server", "");
             if (progress != null) status = HologramProgressView.summary(progress, now);
         }
-        if (!status.isEmpty()) draw(java.util.Collections.singletonList(status), screen, true);
+        if (!status.isEmpty()) drawDock(java.util.Collections.singletonList(status), screen);
         else drawNavigation(Minecraft.getMinecraft().fontRenderer, screen);
     }
 
     private static final HologramProjectionHud measurement = new HologramProjectionHud();
     private static HologramProjectionHud.Size size;
-    private static List<String> guideRows, paintedSource, paintedRows;
-    private static FontRenderer paintedFont;
-    private static int paintedWidth, shownCompleted;
+    private static List<String> guideRows;
+    private static int shownCompleted;
     private static boolean shownCompact;
     private static String shownHint, shownKey, shownLanguage;
 
     static void clearPlacementGuide() {
         measurement.changed(null, null, null, null, null);
-        guideRows = paintedSource = paintedRows = null;
-        paintedFont = null;
+        guideRows = null;
         size = null;
     }
 
@@ -186,12 +184,16 @@ final class HologramWorldGuide {
         return HologramClient.text("dock.guide." + suffix, fallback);
     }
 
-    static void clearRenderWitness() {
-        lastRenderWitness = null;
-    }
-
     static RenderWitness lastRenderWitness() {
-        return lastRenderWitness;
+        var layout = MiaoTopHUD.lastLayout();
+        if (layout == null || !ID.equals(MiaoTopHUD.lastOwner())) return null;
+        var box = layout.bounds;
+        return new RenderWitness(
+            (int) (box.x + box.width / 2),
+            (int) box.y,
+            (int) box.width,
+            (int) box.height,
+            java.util.Arrays.asList(layout.rows));
     }
 
     static String selectionCursorKey(NBTTagCompound selection) {
@@ -275,7 +277,6 @@ final class HologramWorldGuide {
             return;
         }
         boolean complete = selection.getIntArray("areaPoints").length == 6;
-        lines.add(selectionCursorText(selection));
         if (complete) {
             lines.add(
                 camera
@@ -340,144 +341,45 @@ final class HologramWorldGuide {
         mc.fontRenderer.drawStringWithShadow(message, x, y, 0x7FFFFF);
     }
 
-    static void draw(List<String> messages, ScaledResolution resolution) {
-        draw(messages, resolution, false);
+    static void reserve(int x, int y, int width, int height) {
+        if (width > 0 && height > 0) MiaoTopHUD.reserve(new UiRect(x, y, width, height));
     }
 
-    private static void draw(List<String> messages, ScaledResolution resolution, boolean docked) {
-        Minecraft mc = Minecraft.getMinecraft();
-        FontRenderer font = mc.fontRenderer;
-        List<String> rows;
-        int width;
-        if (docked && paintedSource == messages && paintedFont == font) {
-            rows = paintedRows;
-            width = paintedWidth;
-        } else {
-            rows = new ArrayList<>();
-            if (!docked && HologramClient.projectorWorld()) {
-                HologramCutInput.Mode mode = HologramCutClient.INSTANCE.mode();
-                String key = mode == HologramCutInput.Mode.CUT ? "mode"
-                    : mode == HologramCutInput.Mode.DEMOLITION ? "demolition" : "blueprint";
-                String color = mode == HologramCutInput.Mode.DEMOLITION ? "\u00a7c"
-                    : mode == HologramCutInput.Mode.CUT ? "\u00a7e" : "\u00a7b";
-                rows.add(
-                    color + String.format(
-                        java.util.Locale.ROOT,
-                        HologramCutClient.text("currentMode"),
-                        HologramCutClient.text(key)));
-            }
-            for (int i = 0; i < messages.size(); i++) {
-                String styled = highlight(messages.get(i), i == 0 ? "\u00a7b" : "\u00a77");
-                rows.add(styled);
-            }
-            if (rows.isEmpty()) return;
-            width = 0;
-            for (String row : rows) width = Math.max(width, font.getStringWidth(row));
-            if (docked) {
-                paintedSource = messages;
-                paintedFont = font;
-                paintedRows = rows;
-                paintedWidth = width;
-            }
-        }
-        // Match GTSWN's TerminalBaubleController top hint card, including its fit-to-width/height font scale.
-        int inset = docked ? 0 : HologramFieldScreen.insetRight();
-        int right = resolution.getScaledWidth() - (inset > 0 ? Math.min(100, resolution.getScaledWidth() / 6) : 0);
-        int availableWidth = Math.max(1, right - inset - 16);
-        int availableHeight = Math.max(20, resolution.getScaledHeight() / 3);
-        float scale = Math.min(1, availableWidth / (float) (width + 20));
-        scale = Math.min(scale, availableHeight / (float) (rows.size() * 11 + 12));
-        // Leave room for Waila's standard top block tooltip without linking its optional renderer.
-        boolean blockTooltip = Loader.isModLoaded("Waila") && mc.objectMouseOver != null
-            && mc.objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
-        int top = blockTooltip ? 40 : 8;
-        int center = (inset + right) / 2;
-        int drawnWidth = (int) Math.ceil((width + 16) * scale);
-        int drawnHeight = (int) Math.ceil((rows.size() * 11 + 6) * scale);
-        boolean navigation = !docked || !HologramDock.INSTANCE.showingTip();
-        if (docked) {
-            var dock = HologramDock.INSTANCE;
-            // Reserve the bottom navigation strip. Prefer the top beside the dock, then below it.
-            int bottom = resolution.getScaledHeight();
-            if (bottom - 54 >= 100) bottom -= 60;
-            int dx = dock.x(), dy = dock.y(), dw = dock.face()
-                .width(), dh = dock.shownHeight();
-            if (dock.showingTip() && dock.face().collapsed) {
-                // The folded-tab tooltip can sit on either side, just above or just below it.
-                dx = 0;
-                dw = resolution.getScaledWidth();
-                dy -= 24;
-                dh += 48;
-            }
-            int[] box = HologramDockGuideBox
-                .place(resolution.getScaledWidth(), bottom, drawnWidth, drawnHeight, top, dx, dy, dw, dh);
-            if (box == null && !dock.showingTip()) {
-                // A tall, expanded sidebar can leave no room underneath. Fit beside it instead.
-                int beside = Math.max(dx - 8, resolution.getScaledWidth() - dx - dw - 8);
-                float sideScale = Math.min(scale, beside / (float) (width + 16));
-                if (sideScale >= 0.65F && sideScale < scale) {
-                    scale = sideScale;
-                    drawnWidth = (int) Math.ceil((width + 16) * scale);
-                    drawnHeight = (int) Math.ceil((rows.size() * 11 + 6) * scale);
-                    box = HologramDockGuideBox
-                        .place(resolution.getScaledWidth(), bottom, drawnWidth, drawnHeight, top, dx, dy, dw, dh);
-                }
-            }
-            if (box == null && bottom != resolution.getScaledHeight()) {
-                // On short screens, the next action takes priority over the decorative navigation strip.
-                box = HologramDockGuideBox.place(
-                    resolution.getScaledWidth(),
-                    resolution.getScaledHeight(),
-                    drawnWidth,
-                    drawnHeight,
-                    top,
-                    dx,
-                    dy,
-                    dw,
-                    dh);
-                if (box != null) navigation = false;
-            }
-            if (box == null) {
-                if (messages == guideRows && messages.size() > 2) draw(messages.subList(0, 2), resolution, true);
-                else if (navigation) drawNavigation(font, resolution);
-                return;
-            }
-            // Keep dimensions visible while hovering the layout row. Suppress only a conflicting tooltip band.
-            if (dock.showingTip() && !dock.face().collapsed
-                && box[1] < dock.face().tooltipTop + 21
-                && box[1] + drawnHeight > dock.face().tooltipTop) return;
-            center = box[0] + drawnWidth / 2;
-            top = box[1];
-        }
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        GL11.glPushMatrix();
-        try {
-            if (navigation) drawNavigation(font, resolution);
-            GL11.glTranslatef(center, top, 0);
-            GL11.glScalef(scale, scale, 1);
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            int half = (width + 16) / 2;
-            Gui.drawRect(-half, 0, half, rows.size() * 11 + 6, 0x99000000);
-            for (int i = 0; i < rows.size(); i++) {
-                String row = rows.get(i);
-                font.drawStringWithShadow(row, -font.getStringWidth(row) / 2, 4 + i * 11, 0xFFFFFF);
-            }
-        } finally {
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
-        }
-        lastRenderWitness = new RenderWitness(center, top, drawnWidth, drawnHeight, rows);
+    static Tone tone(Phase phase) {
+        if (phase == Phase.COMPLETE) return Tone.SUCCESS;
+        if (phase == Phase.REFUSED) return Tone.ERROR;
+        if (phase == Phase.STOPPED || phase == Phase.RECOVERY_PENDING) return Tone.WARNING;
+        return Tone.TITLE;
     }
 
-    static String highlight(String message, String baseColor) {
-        Matcher matcher = KEYS.matcher(message);
-        StringBuffer highlighted = new StringBuffer();
-        while (matcher.find()) matcher.appendReplacement(
-            highlighted,
-            Matcher.quoteReplacement("\u00a7e" + matcher.group() + "\u00a7r" + baseColor));
-        matcher.appendTail(highlighted);
-        return baseColor + highlighted;
+    static void draw(List<String> messages, ScaledResolution screen, String placement, Phase phase) {
+        boolean active = HologramClient.worldStage() != HologramWorldFlow.Stage.WORKSPACE
+            || HologramCutClient.INSTANCE.active()
+            || HologramIsoSite.ownsGuide()
+            || HologramIsometricCamera.INSTANCE.active()
+            || phase == Phase.ACTIVE;
+        Priority priority = active ? Priority.ACTIVE : placement.isEmpty() ? Priority.TOOL : Priority.RESULT;
+        offer(messages, placement, tone(phase), priority);
+        drawNavigation(Minecraft.getMinecraft().fontRenderer, screen);
+    }
+
+    private static void drawDock(List<String> messages, ScaledResolution screen) {
+        offer(messages, HologramIsoSite.result(), tone(HologramIsoSite.resultPhase()), Priority.ACTIVE);
+        if (!HologramDock.INSTANCE.showingTip()) drawNavigation(Minecraft.getMinecraft().fontRenderer, screen);
+    }
+
+    static void offer(List<String> messages, String result, Tone tone, Priority priority) {
+        if (messages.isEmpty() && result.isEmpty()) return;
+        // The world list is mutable and reused. Compare to a detached snapshot, never its identity.
+        if (!messages.equals(previous) || !result.equals(previousResult) || tone != previousTone) {
+            var builder = MiaoTopHUD.card()
+                .status(tone, result);
+            for (String line : messages) builder.line(line);
+            card = builder.build();
+            previous = new ArrayList<>(messages);
+            previousResult = result;
+            previousTone = tone;
+        }
+        HUD.offer(priority, card, NONE);
     }
 }

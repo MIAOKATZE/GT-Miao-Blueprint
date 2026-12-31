@@ -777,6 +777,7 @@ final class HologramCutClient {
             status.show(UNAVAILABLE_BOUNDS);
             return;
         }
+        HologramIsoSite.clear(false);
         cutMode = true;
         demolitionMode = false;
         continuous.exit();
@@ -1367,7 +1368,7 @@ final class HologramCutClient {
             }
             return true;
         }
-        if (cutMode) lines.add(text("cutModeHint"));
+        if (cutMode && !active()) lines.add(text("cutModeHint"));
         if (active()) lines.add(
             text(
                 (stage == HologramCutInput.Stage.SELECTING ? "selection"
