@@ -4,25 +4,21 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.util.ResourceLocation;
 
 import org.apache.commons.io.IOUtils;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.ARBVertexArrayObject;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
@@ -37,7 +33,8 @@ final class HologramAssemblyPost {
     private static final IntBuffer viewport = BufferUtils.createIntBuffer(16);
     private static final FloatBuffer model = BufferUtils.createFloatBuffer(16),
         projection = BufferUtils.createFloatBuffer(16), window = BufferUtils.createFloatBuffer(3);
-    private static int post, scene, width, height, triangleVao, triangleBuffer, sceneFramebuffer;
+    private static final HologramSceneCopy scene = new HologramSceneCopy(GL11.GL_RGBA8);
+    private static int post, triangleVao, triangleBuffer;
     private static int uScene = -1, uAge = -1, uStrength = -1, uAspect = -1, uContactUV = -1, aScreenPosition = -1;
     private static boolean failed;
 
@@ -268,90 +265,7 @@ final class HologramAssemblyPost {
     static int copyScene() {
         viewport.clear();
         GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
-        int w = viewport.get(2), h = viewport.get(3);
-        if (w <= 0 || h <= 0) return 0;
-        if (scene == 0) scene = GL11.glGenTextures();
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, scene);
-        // Blitting to a single-sample texture also resolves the host's multisampled draw target.
-        if (GLContext.getCapabilities().OpenGL30) return resolveScene(w, h);
-        boolean split = GLContext.getCapabilities().OpenGL30 || GLContext.getCapabilities().GL_ARB_framebuffer_object
-            || GLContext.getCapabilities().GL_EXT_framebuffer_blit;
-        int read = split ? GL11.glGetInteger(0x8caa) : 0;
-        int draw = split ? GL11.glGetInteger(0x8ca6) : 0;
-        if (read != draw) OpenGlHelper.func_153171_g(0x8ca8, draw);
-        int buffer = GL11.glGetInteger(GL11.GL_READ_BUFFER);
-        try {
-            GL11.glReadBuffer(GL11.glGetInteger(GL11.GL_DRAW_BUFFER));
-            if (width != w || height != h) {
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-                GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, viewport.get(0), viewport.get(1), w, h, 0);
-                width = w;
-                height = h;
-            } else GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, viewport.get(0), viewport.get(1), w, h);
-        } finally {
-            GL11.glReadBuffer(buffer);
-            if (read != draw) OpenGlHelper.func_153171_g(0x8ca8, read);
-        }
-        return scene;
-    }
-
-    private static int resolveScene(int w, int h) {
-        int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        int color = GL11.glGetInteger(GL11.GL_DRAW_BUFFER);
-        if (color == GL11.GL_NONE) return 0;
-        boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
-        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, draw);
-        int previousRead = GL11.glGetInteger(GL11.GL_READ_BUFFER);
-        try {
-            GL11.glReadBuffer(color);
-            if (sceneFramebuffer == 0) sceneFramebuffer = GL30.glGenFramebuffers();
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, sceneFramebuffer);
-            if (w != width || h != height) {
-                int unpack = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
-                try {
-                    if (unpack != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
-                    GL11.glTexImage2D(
-                        GL11.GL_TEXTURE_2D,
-                        0,
-                        GL11.GL_RGBA8,
-                        w,
-                        h,
-                        0,
-                        GL11.GL_RGBA,
-                        GL11.GL_UNSIGNED_BYTE,
-                        (ByteBuffer) null);
-                } finally {
-                    if (unpack != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpack);
-                }
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-                GL30.glFramebufferTexture2D(
-                    GL30.GL_DRAW_FRAMEBUFFER,
-                    GL30.GL_COLOR_ATTACHMENT0,
-                    GL11.GL_TEXTURE_2D,
-                    scene,
-                    0);
-                GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
-                if (GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) return 0;
-                width = w;
-                height = h;
-            }
-            int x = viewport.get(0), y = viewport.get(1);
-            if (scissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
-            GL30.glBlitFramebuffer(x, y, x + w, y + h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
-            return scene;
-        } finally {
-            if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
-            GL11.glReadBuffer(previousRead);
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, read);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, draw);
-        }
+        return scene.copy(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
     }
 
     static boolean draw(double ageSeconds, double x, double y, double z) {
@@ -367,6 +281,7 @@ final class HologramAssemblyPost {
                 aScreenPosition = saved.core ? -1 : GL20.glGetAttribLocation(post, "screenPosition");
             }
             if (copyScene() == 0) return false;
+            int width = viewport.get(2), height = viewport.get(3);
             model.clear();
             projection.clear();
             window.clear();
@@ -414,11 +329,10 @@ final class HologramAssemblyPost {
 
     static void reload() {
         if (post != 0) GL20.glDeleteProgram(post);
-        if (scene != 0) GL11.glDeleteTextures(scene);
+        scene.dispose();
         if (triangleVao != 0) deleteVao(triangleVao);
         if (triangleBuffer != 0) GL15.glDeleteBuffers(triangleBuffer);
-        if (sceneFramebuffer != 0) GL30.glDeleteFramebuffers(sceneFramebuffer);
-        post = scene = width = height = triangleVao = triangleBuffer = sceneFramebuffer = 0;
+        post = triangleVao = triangleBuffer = 0;
         uScene = uAge = uStrength = uAspect = uContactUV = aScreenPosition = -1;
         failed = false;
     }

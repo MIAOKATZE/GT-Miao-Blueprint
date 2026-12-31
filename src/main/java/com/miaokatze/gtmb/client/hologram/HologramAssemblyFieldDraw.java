@@ -215,7 +215,8 @@ final class HologramAssemblyFieldDraw {
             if (pressure) {
                 GL13.glActiveTexture(GL13.GL_TEXTURE2);
                 int scene = HologramAssemblyPost.copyScene();
-                if (scene == 0) return 0;
+                // Keep the field geometry when this target cannot supply refraction.
+                if (scene == 0) return finish(eye, rate, false);
                 GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
                 GL20.glUniform2f(p.origin, viewport.get(0), viewport.get(1));
                 GL20.glUniform1i(p.image, 2);
