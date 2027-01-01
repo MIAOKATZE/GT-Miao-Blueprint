@@ -165,6 +165,10 @@ Construction animations start once the server checks permissions and materials a
 
 The center opens after you place an order. To reopen it in the world, hold the **Neko Blueprint Hologram Projector** and press **O**. You can rebind this key in Controls. The top HUD shows the shortcut and the number of orders awaiting confirmation. Select an order to see crafting progress and material details. The mouse wheel scrolls one row at a time. AE2 keeps crafting when you close the window.
 
+<p align="center">
+  <a href="README/ui/order-center-zh.png"><img src="README/ui/order-center-zh.png" width="840" alt="Crafting progress and material details in the AE Order Center"></a>
+</p>
+
 Completed orders stay in **My orders** until you confirm them.
 
 | Action | Result |
