@@ -147,40 +147,15 @@ Filters group hatches and buses by function, including ME input, steam output an
 
 ## Materials and survival construction
 
-Press **M** in the workbench to choose material sources from your inventory, carried containers and linked ME network. In the placement preview for a structure or blueprint, click **Precheck** to check the current design without starting construction.
-
-| Colour | Meaning |
-| --- | --- |
-| **Red** | Materials are missing. |
-| **Orange** | A Miao Decoration Voucher would cover the shortage. Select it to apply the discount. |
-| **Green** | You have enough materials with the current settings. |
-
-Precheck lets you order materials for multiple copies at once. At placement, you can order only for the current copy. AE2 requests cover craftable shortages and skip items covered by a selected voucher. Keep the voucher in your main inventory when building in Survival. Machines, pipes, fluids and energy still count toward the full cost.
-
-**If placement encounters a conflict**, check the number of blocks to remove and the drop destination. Choose **Remove and build** to dismantle only the conflicting blocks and build automatically once the site is clear. Blocks that only need turning can be rotated in place. A protected or unbreakable block stops the job and the projector shows its location. **Stopping the job won't restore removed blocks. Creative mode discards drops.**
-
-Construction animations start once the server checks permissions and materials and accepts the job. In first person, press **Esc** to hide a projection while a submitted build continues. During demolition, **Esc** cancels the remaining work. If construction stops partway through, the preview stays open so you can inspect the site. Transaction records support recovery of materials or stored cuts after interruptions.
-
-### AE Order Center
-
-The center opens after you place an order. To reopen it in the world, hold the **Neko Blueprint Hologram Projector** and press **O**. You can rebind this key in Controls. The top HUD shows the shortcut and the number of orders awaiting confirmation. Select an order to see crafting progress and material details. The mouse wheel scrolls one row at a time. AE2 keeps crafting when you close the window.
+- **Material checks** compare your design against supplies in your inventory, backpacks and linked ME network. AE2 can craft missing items for multiple builds at once, skipping materials covered by a Miao Decoration Voucher.
+- **Survival construction** can clear conflicting blocks with your approval, then build automatically. If the projector cannot remove a block, it stops and marks the spot.
+- **AE Order Center** shows your blueprint orders alongside those of other players on the same ME network. Once crafting finishes, you can archive your order, reopen the design to check supplies or teleport back and restore the projection in place.
 
 <p align="center">
-  <a href="README/ui/order-center-zh.png"><img src="README/ui/order-center-zh.png" width="840" alt="Crafting progress and material details in the AE Order Center"></a>
+  <a href="README/ui/order-center-zh.png"><img src="README/ui/order-center-zh.png" width="48%" alt="Crafting progress and material details in the AE Order Center"></a>
+  <a href="README/ui/order-confirm-zh.png"><img src="README/ui/order-confirm-zh.png" width="48%" alt="A completed order with options to archive or teleport back in the lower right"></a><br>
+  <em>Crafting progress and materials · Confirmation options for a completed order</em>
 </p>
-
-Completed orders stay in **My orders** until you confirm them.
-
-| Action | Result |
-| --- | --- |
-| **Archive** | Moves the order directly to history. |
-| **Recheck** | If you ordered before choosing a site, restore the design and check supplies again. |
-| **Teleport back** | If you chose a site, return near the spot where you ordered. The projection locks back into its original position. Hold the projector and **Shift + right-click** to check materials again. |
-| **Restore** | With teleportation disabled, return to the original dimension yourself. Restore the locked projection without moving your character. |
-
-**Network** is read-only and lets you see other players' GTMB orders on the same ME network. **History** keeps the latest **99** order records and lets you filter by **All**, **Mine** or **Network**. The client you ordered from temporarily stores the projection until confirmation. Archived orders contain no structure data.
-
-By default, Survival players can return for free, even across dimensions. To disable order teleportation, set `B:allowTeleport` to `false` in the `orders` section of `config/gtmb/server-orders.cfg` and restart the server.
 
 ## Text, images and the blueprint library
 
