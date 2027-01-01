@@ -918,7 +918,8 @@ class CutAtomicityPropertyTest {
             assertFalse(restored.isInvalid());
             assertTrue(world.loadedTileEntityList.contains(restored));
         }
-        NBTTagCompound changes = HologramCutWorld.recoveryChanges(world, before, target, ox, oy, oz, false, false);
+        NBTTagCompound changes = HologramCutWorld
+            .recoveryChanges(world, before, target, ox, oy, oz, false, HologramCutWorld.Recovery.COMMIT);
         assertNotNull(changes);
         assertEquals(
             count,
@@ -1030,12 +1031,75 @@ class CutAtomicityPropertyTest {
             assertFalse(restored.isInvalid());
             assertTrue(world.loadedTileEntityList.contains(restored));
         }
-        NBTTagCompound retryChanges = HologramCutWorld.recoveryChanges(world, orig, candidate, ox, oy, oz, false, true);
+        NBTTagCompound retryChanges = HologramCutWorld
+            .recoveryChanges(world, orig, candidate, ox, oy, oz, false, HologramCutWorld.Recovery.ROLLBACK);
         assertNotNull(retryChanges);
         assertEquals(
             count,
             retryChanges.getTagList("cells", 10)
                 .tagCount());
+    }
+
+    enum InventoryChange {
+        NONE,
+        DETACHED_WRITE,
+        DURING_PLACEMENT
+    }
+
+    @Property(generation = GenerationMode.EXHAUSTIVE)
+    void candidateInventoryNeverRewritesItsOwnEvidence(@ForAll InventoryChange change,
+        @ForAll @IntRange(min = 0, max = 1) int offset) throws Exception {
+        TestWorld world = TestWorld.create();
+        int x = 15 + offset;
+        TrackedTile original = new TrackedTile("original");
+        world.place(x, 64, 0, blockA, 1, original, false);
+        NBTTagCompound target = multiCellEntry(2, BLOCK_TARGET_NAME, 2, "candidate-");
+        NBTTagCompound tile = target.getTagList("cells", 10)
+            .getCompoundTagAt(offset)
+            .getCompoundTag("tile");
+        NBTTagCompound inventory = new NBTTagCompound();
+        inventory.setString("item", "private-before");
+        tile.setTag("inventory", inventory);
+        tile.setBoolean("unstable", change == InventoryChange.DETACHED_WRITE);
+        NBTTagCompound untouched = (NBTTagCompound) target.copy();
+        HologramCutWorld.Edit edit = new HologramCutWorld.Edit(world, target, 15, 64, 0);
+        IOException failure = null;
+        if (change == InventoryChange.DETACHED_WRITE) {
+            failure = assertThrows(IOException.class, () -> edit.stage(target));
+            edit.restoreOwned(target);
+        } else {
+            edit.stage(target);
+            TrackedTile candidate = (TrackedTile) world.attachedTile(x, 64, 0);
+            if (change == InventoryChange.DURING_PLACEMENT) {
+                candidate.inventory.setString("item", "private-after");
+                assertThrows(IOException.class, () -> edit.verifyStaged(target));
+                failure = assertThrows(IOException.class, () -> edit.restoreOwned(target));
+                assertSame(candidate, world.attachedTile(x, 64, 0));
+                assertEquals("private-after", candidate.inventory.getString("item"));
+            } else {
+                edit.verifyStaged(target);
+                edit.restoreOwned(target);
+            }
+        }
+        if (failure != null) {
+            assertTrue(
+                failure.getMessage()
+                    .contains(BLOCK_TARGET_NAME));
+            assertFalse(
+                failure.getMessage()
+                    .contains("inventory"));
+            String diagnostic = failure.getCause()
+                .getMessage();
+            assertTrue(diagnostic.contains("path=$/inventory/item"));
+            assertFalse(diagnostic.contains("private-"));
+        }
+        if (change != InventoryChange.DURING_PLACEMENT) {
+            assertSame(original, world.attachedTile(x, 64, 0));
+            assertTrue(world.loadedTileEntityList.contains(original));
+            assertEquals(1, world.loadedTileEntityList.size());
+            assertSame(Blocks.air, world.getBlock(16 - offset, 64, 0));
+        }
+        assertEquals(untouched, target);
     }
 
     // -------------------------------------------------------------------------
@@ -1109,6 +1173,9 @@ class CutAtomicityPropertyTest {
         static volatile java.util.function.Consumer<TrackedTile> validateHook;
 
         String label = "";
+        NBTTagCompound inventory;
+        boolean unstable;
+        int writes;
         boolean failOnValidate;
         boolean failOnInvalidate;
         boolean failOnUpdateContainingBlockInfo;
@@ -1124,6 +1191,8 @@ class CutAtomicityPropertyTest {
         public void readFromNBT(NBTTagCompound tag) {
             super.readFromNBT(tag);
             label = tag.getString("label");
+            if (tag.hasKey("inventory", 10)) inventory = tag.getCompoundTag("inventory");
+            unstable = tag.getBoolean("unstable");
             failOnValidate = tag.getBoolean("failOnValidate");
             failOnInvalidate = tag.getBoolean("failOnInvalidate");
             failOnUpdateContainingBlockInfo = tag.getBoolean("failOnUpdateContainingBlockInfo");
@@ -1136,6 +1205,10 @@ class CutAtomicityPropertyTest {
             super.writeToNBT(tag);
             tag.setString("id", TILE_ID_TRACKED);
             tag.setString("label", label);
+            if (inventory != null) {
+                if (unstable && ++writes == 2) inventory.setString("item", "private-after");
+                tag.setTag("inventory", inventory); // Deliberately export a mutable child by reference.
+            }
         }
 
         @Override

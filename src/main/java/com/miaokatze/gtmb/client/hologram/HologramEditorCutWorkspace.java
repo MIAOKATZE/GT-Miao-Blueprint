@@ -62,7 +62,13 @@ final class HologramEditorCutWorkspace {
                 if (live != null) live.select(id);
             }
 
+            public String directoryNotice() {
+                return isolated ? "" : client().directoryNotice();
+            }
+
             public String notice() {
+                String pending = directoryNotice();
+                if (!pending.isEmpty()) return pending;
                 return live == null || live.notice()
                     .isEmpty() ? HologramCutStoragePreview.text("camera") : live.notice();
             }
@@ -82,7 +88,8 @@ final class HologramEditorCutWorkspace {
             }
 
             public String notice() {
-                return selection.notice();
+                return selection.directoryNotice()
+                    .isEmpty() ? selection.notice() : client().directoryDetail();
             }
         };
     }
@@ -295,7 +302,8 @@ final class HologramEditorCutWorkspace {
         if (isolated) lessonRefresh.run();
         else {
             client().retryDirectory();
-            if (live != null) live.retry();
+            if (live != null && !selection.selected()
+                .isEmpty()) live.retry();
         }
         browser.refreshRows();
     }

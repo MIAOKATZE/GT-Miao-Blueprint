@@ -25,7 +25,7 @@ English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY
 
 | Item | Details |
 | --- | --- |
-| **Source version** | [`v1.0.62`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.62) |
+| **Source version** | [`v1.0.63`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.63) |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**, 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Install GTMB and Core on both the client and the server. Use the regular `.jar` files from the release and skip the `-dev` and `-sources` files. |
@@ -127,6 +127,8 @@ Filters group hatches and buses by function, including ME input, steam output an
 ## Relocation and demolition
 
 **Cut storage** holds up to **64 entries** per player per save. Each entry has a 3D preview and retains block entity data, machine settings and inventories. Pasting overwrites the destination even where the cut contains air. A successful paste or restoration consumes the entry.
+
+You can still select corners while storage syncs. If you see **Recovery pending**, return to the dimension where the operation started. In normal view, hold the projector, press **Ctrl + Shift + right-click** and select **Retry sync**. The server checks the site and the stored cut before completing or rolling back the interrupted operation. If the site has changed, leave it intact and contact an administrator.
 
 <p align="center">
   <a href="README/scenes/storage.png"><img src="README/scenes/storage.png" width="840" alt="Stored cuts and 3D preview"></a><br>

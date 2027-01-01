@@ -1613,6 +1613,11 @@ public final class HologramClient {
         if (selection != null) {
             lines.clear();
             HologramWorldGuide.selectionGuide(lines, selection);
+            var cut = HologramCutClient.INSTANCE;
+            if (cut.cutMode() && cut.selecting()) {
+                String notice = cut.directoryNotice();
+                if (!notice.isEmpty()) lines.add(notice + " · " + HologramCutClient.text("recoveryCamera"));
+            }
             return;
         } else if (HologramCutClient.INSTANCE.cameraContext()) {
             HologramCutClient.INSTANCE.guide(lines);

@@ -31,4 +31,8 @@ final class HologramCutNotice {
     String message() {
         return message;
     }
+
+    String directoryReason() {
+        return directoryError ? message : "";
+    }
 }

@@ -51,6 +51,8 @@ public final class HologramCutService {
     private static final int MAX_CAPABILITY_PEERS = 256;
     /** Main-thread only; one live owner's opaque bounds capability and one earlier operation receipt. */
     private static final java.util.Map<UUID, CutCapability> boundsPeers = new java.util.HashMap<>();
+    // Only a verified world save followed by a failed journal cleanup can prove an already restored site.
+    private static final java.util.Map<UUID, String> verifiedRollbacks = new java.util.HashMap<>();
 
     private static final class CutCapability {
 
@@ -58,13 +60,25 @@ public final class HologramCutService {
         final UUID token = UUID.randomUUID();
         final java.util.Map<String, Long> previewEntries = new java.util.HashMap<>();
         String lastOperation = "";
+        String recoveryRequest = "", recoveryTicket = "";
         long previousPreview;
 
         CutCapability(HologramWorkspace.ActionEndpoint endpoint) {
             this.endpoint = endpoint;
         }
 
+        /** A list can offer a retry for this endpoint only. It never adopts the previous connection's receipts. */
+        void offerRecovery(String requestId, NBTTagCompound response) {
+            if (!requestId.equals(recoveryRequest)) {
+                recoveryRequest = requestId;
+                recoveryTicket = UUID.randomUUID()
+                    .toString();
+            }
+            response.setString("id", recoveryTicket);
+        }
+
         void observeEntries(NBTTagList entries) {
+            recoveryRequest = recoveryTicket = "";
             previewEntries.clear();
             for (int i = 0; i < entries.tagCount(); i++) {
                 NBTTagCompound entry = entries.getCompoundTagAt(i);
@@ -170,6 +184,7 @@ public final class HologramCutService {
                 if (HologramWorkspace.legacyGateRefusal(owner) != null) continue;
                 HologramCutStorage storage = new HologramCutStorage(saveRoot(), owner);
                 NBTTagCompound state = storage.load();
+                if (state.hasKey("pending", 10)) requireRecoveryEntry(storage, state);
                 recover(storage, state);
             } catch (Exception failure) {
                 com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
@@ -185,6 +200,7 @@ public final class HologramCutService {
         previewQueued.clear();
         demolitionRequests.clear();
         boundsPeers.clear();
+        verifiedRollbacks.clear();
         recoveredServer = null;
     }
 
@@ -209,7 +225,9 @@ public final class HologramCutService {
         boolean malformedPreview = preview && !validModelRequest(request);
         NBTTagCompound copy = malformedPreview ? reply(request) : (NBTTagCompound) request.copy();
         // Capture (never adopt) the holder seen by the same authenticated queued request.
-        CutPermit ingress = (preview || writesClipboard(copy.getString("action")))
+        boolean targetedList = "list".equals(copy.getString("action")) && !copy.getString("id")
+            .isEmpty();
+        CutPermit ingress = (preview || targetedList || writesClipboard(copy.getString("action")))
             && endpoint.world instanceof WorldServer world ? new CutPermit(endpoint.player, endpoint, world, !preview)
                 : null;
         ServerTaskScheduler.scheduleServerTask(() -> {
@@ -440,20 +458,30 @@ public final class HologramCutService {
             state = storage.load();
             if (state.hasKey("pending", 10)) {
                 NBTTagCompound pending = state.getCompoundTag("pending");
-                NBTTagCompound authorization = pending.getCompoundTag("authorization");
-                if (!list || reconcile.isEmpty()
-                    || capability == null
-                    || !reconcile.equals(capability.lastOperation)
-                    || !HologramWorkspace.currentActionEndpoint(endpoint)
-                    || !pending.hasKey("authorization", 10)
-                    || !authorization.hasKey("requestId", 8)
-                    || !reconcile.equals(authorization.getString("requestId")))
+                String original = pending.getCompoundTag("authorization")
+                    .getString("requestId");
+                if (HologramCutProtocol.passiveList(request) && pending.hasKey("authorization", 10)) {
+                    storage.approvedPending(pending);
+                    CutCapability peer = boundsPeer(endpoint, true);
+                    if (peer != null) peer.offerRecovery(original, response);
+                }
+                if (!list || reconcile.isEmpty() || capability == null || ingress == null)
                     return pendingStatus(response, pending, null);
+                boolean ticket = reconcile.equals(capability.recoveryTicket)
+                    && original.equals(capability.recoveryRequest);
+                if (!ticket && !(reconcile.equals(capability.lastOperation) && reconcile.equals(original)))
+                    return pendingStatus(response, pending, null);
+                if (pending.getInteger("dimension") != ingress.dimension)
+                    return pendingStatus(response, pending, "请回到原操作所在维度，再点「重试同步」。");
                 scopedRefusal = HologramWorkspace.legacyConstructionRefusal(player);
                 if (scopedRefusal != null) return rejectScopedMutation(response, scopedRefusal);
-                if (!HologramWorkspace.currentActionEndpoint(endpoint)) return response;
+                phase = "reconcile";
+                requireRecoveryEntry(storage, state);
+                ingress.require();
                 HologramCutPreviewTransfers.cancel(endpoint);
-                recover(storage, state); // Validates actor, phase, nonce and shape from the existing durable receipt.
+                recover(storage, state, ingress.world);
+                // A new connection gets a fresh directory, never an acknowledgement for an unrelated local edit.
+                if (ticket) reconcile = "";
             }
             if (list) {
                 CutCapability proof = capability == null ? boundsPeer(endpoint, true) : capability;
@@ -608,9 +636,49 @@ public final class HologramCutService {
         response.setString("code", "recovery_pending");
         response.setString(
             "message",
-            pending.hasKey("authorization", 10) ? "剪切操作待恢复，原件记录已保留：" + (detail == null ? "请核对原操作回执或联系管理员" : detail)
+            pending.hasKey("authorization", 10)
+                ? "剪切操作待恢复，原件记录已保留：" + (detail == null ? "请在剪切列表点「重试同步」。若现场已变化，请联系管理员。" : detail)
                 : "旧剪切日志缺少权限记录，已保留原记录并阻止自动恢复；请管理员核对存档");
         return response;
+    }
+
+    /** Check older records before recovery. Never trust a matching row ID alone to authorize moving inventory. */
+    private static void requireRecoveryEntry(HologramCutStorage storage, NBTTagCompound state) throws IOException {
+        NBTTagCompound pending = state.getCompoundTag("pending");
+        boolean approved = storage.approvedPending(pending);
+        NBTTagCompound authorization = pending.getCompoundTag("authorization");
+        String action = authorization.getString("action");
+        NBTTagCompound expected = pending.getCompoundTag(approved ? "entry" : "candidate");
+        String id = expected.getString("id");
+        NBTTagList entries = state.getTagList("entries", 10);
+        NBTTagCompound stored = null;
+        for (int i = 0; i < entries.tagCount(); i++) {
+            NBTTagCompound row = entries.getCompoundTagAt(i);
+            if (!id.equals(row.getString("id"))) continue;
+            if (stored != null) throw new IOException("原暂存编号重复，已停止恢复。请联系管理员。");
+            stored = row;
+        }
+        if (!HologramCutEntry.canonicalId(id) || stored == null
+            || !stored.hasKey("sequence", 4)
+            || stored.getLong("sequence") <= 0
+            || seen(state, authorization.getString("requestId")) != approved)
+            throw new IOException("无法核对原操作与暂存记录，已停止恢复。请联系管理员。");
+        boolean paste = "paste".equals(action);
+        NBTTagCompound site = pending.getCompoundTag(approved && !pending.getBoolean("air") ? "before" : "entry");
+        for (String key : new String[] { "dimension", "x", "y", "z" })
+            if (!pending.hasKey(key, 3) || !site.hasKey(key, 3)
+                || site.getInteger(key) != pending.getInteger(key)
+                || !paste && (!stored.hasKey(key, 3) || pending.getInteger(key) != stored.getInteger(key)))
+                throw new IOException("无法核对原操作位置，已停止恢复。请联系管理员。");
+        // Use the same detached transform as admission, not a second placement or permission event.
+        if (paste) stored = HologramCutTransforms.applyForPlacement(
+            stored,
+            com.miaokatze.gtmb.api.CutTransforms.Transform.read(expected),
+            pending.getInteger("x"),
+            pending.getInteger("y"),
+            pending.getInteger("z"));
+        if (!"cut".equals(action)) stored = HologramBwMaterialCompatibility.forRestoration(stored);
+        if (!HologramCutWorld.sameNbt(expected, stored)) throw new IOException("原暂存内容已变化，已停止恢复。请联系管理员。");
     }
 
     private static NBTTagCompound rejectScopedMutation(NBTTagCompound response, String reason) {
@@ -719,6 +787,7 @@ public final class HologramCutService {
         rollback.setInteger("z", edit.z);
         rollback.setBoolean("air", false);
         storage.markPending(rollback, action, requestId, false);
+        verifiedRollbacks.remove(storage.owner());
         state.setTag("pending", rollback);
         requireWriteBacking(permit, edit);
         storage.save(state);
@@ -755,12 +824,23 @@ public final class HologramCutService {
                 HologramCutWorld.saveAndVerify(edit.world, edit.before, edit.x, edit.y, edit.z, false);
                 NBTTagCompound completed = (NBTTagCompound) state.copy();
                 completed.removeTag("pending");
-                storage.save(completed);
+                saveRollback(storage, completed, requestId);
                 state.removeTag("pending");
             }
         }
         // The disk still contains rollback-only until the complete approved redo is atomically saved below.
         state.removeTag("pending");
+    }
+
+    private static void saveRollback(HologramCutStorage storage, NBTTagCompound completed, String requestId)
+        throws IOException {
+        try {
+            storage.save(completed);
+            verifiedRollbacks.remove(storage.owner());
+        } catch (IOException failure) {
+            verifiedRollbacks.put(storage.owner(), requestId);
+            throw failure;
+        }
     }
 
     private static NBTTagCompound executeDemolition(EntityPlayerMP player, NBTTagCompound request) {
@@ -856,8 +936,13 @@ public final class HologramCutService {
         boolean air = pending.getBoolean("air");
         NBTTagCompound before = approved ? air ? entry : pending.getCompoundTag("before") : entry;
         NBTTagCompound candidate = approved ? entry : pending.getCompoundTag("candidate");
+        String requestId = pending.getCompoundTag("authorization")
+            .getString("requestId");
+        HologramCutWorld.Recovery mode = approved ? HologramCutWorld.Recovery.COMMIT
+            : requestId.equals(verifiedRollbacks.get(storage.owner())) ? HologramCutWorld.Recovery.VERIFY_RESTORED
+                : HologramCutWorld.Recovery.ROLLBACK;
         NBTTagCompound changes = HologramCutWorld
-            .recoveryChanges(world, before, candidate, x, y, z, approved && air, !approved);
+            .recoveryChanges(world, before, candidate, x, y, z, approved && air, mode);
         // Raw installation may run native tile initialization and description callbacks before it saves.
         // Keep the previous appearance throughout that window, without predicting a successful move.
         var visual = approved
@@ -872,7 +957,8 @@ public final class HologramCutService {
             String consumeId = approved ? pending.getString("consumeId") : "";
             if (!consumeId.isEmpty()) remove(completed, consumeId);
             completed.removeTag("pending");
-            storage.save(completed);
+            if (approved) storage.save(completed);
+            else saveRollback(storage, completed, requestId);
             durable = true;
             if (!consumeId.isEmpty()) remove(state, consumeId);
             state.removeTag("pending");

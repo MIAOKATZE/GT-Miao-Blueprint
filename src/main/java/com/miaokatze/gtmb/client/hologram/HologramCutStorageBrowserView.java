@@ -32,6 +32,11 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
         void select(String id);
 
         String notice();
+
+        /** Lessons own a complete, local directory. Live pages can be waiting for an authoritative list. */
+        default String directoryNotice() {
+            return "";
+        }
     }
 
     private final int panelWidth;
@@ -124,7 +129,10 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
                 .height(24)
                 .padding(4)
                 .background(HologramEditorNativeTheme.PANEL)
-                .tooltipBuilder(t -> t.addLine(selection.notice()))
+                .tooltipBuilder(
+                    t -> t.addLine(
+                        selection.directoryNotice()
+                            .isEmpty() ? selection.notice() : preview.notice()))
                 .tooltipAutoUpdate(true));
         sidebar = HologramEditorNativeTheme.collapsingFlow(GuiAxis.Y)
             .width(196)
@@ -134,8 +142,8 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
             .background(HologramEditorNativeTheme.PANEL);
         sidebar.child(
             HologramEditorNativeTheme.label(
-                () -> HologramCutStoragePreview.format(
-                    "count",
+                () -> directoryTitle(
+                    selection.directoryNotice(),
                     selection.entries()
                         .size()),
                 HologramEditorNativeTheme.TITLE)
@@ -176,12 +184,21 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
         if (target != null) target.accept(name, widget);
     }
 
+    static String directoryTitle(String notice, int count) {
+        return notice.isEmpty() ? HologramCutStoragePreview.format("count", count)
+            : HologramCutStoragePreview.text("title");
+    }
+
+    static String emptyRow(String notice) {
+        return notice.isEmpty() ? HologramCutStoragePreview.text("empty") : notice;
+    }
+
     void refreshRows() {
         list.removeAll();
         if (selection.entries()
             .isEmpty()) {
             list.child(
-                IKey.dynamic(() -> HologramCutStoragePreview.text("empty"))
+                IKey.dynamic(() -> emptyRow(selection.directoryNotice()))
                     .color(embedded ? HologramEditorNativeTheme.MUTED : HologramEditorTheme.MUTED)
                     .shadow(false)
                     .asWidget()

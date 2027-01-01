@@ -61,24 +61,15 @@ final class HologramCutInput {
     static Intent right(Stage stage, boolean shift, boolean alt, boolean blueprintBusy, boolean cutMode,
         boolean control) {
         if (blueprintBusy) return Intent.NONE;
-        if (stage != Stage.SELECTING && control && shift && !alt && !blueprintBusy) return Intent.STORAGE;
-        if (stage == Stage.SELECTING && !blueprintBusy) {
-            if (shift && alt) return Intent.MARK;
-            if (shift && !control) return Intent.CONFIRM_SELECTION;
-            return Intent.MARK;
-        }
-        if (shift && alt && !control && !blueprintBusy) return Intent.SELECT;
+        if (control && shift && !alt && (cutMode || stage != Stage.SELECTING)) return Intent.STORAGE;
         // Alt is also held while adjusting selection distance; corner 2 must keep priority over undo.
-        if (stage != Stage.SELECTING && cutMode && alt && !shift && !blueprintBusy) return Intent.UNDO;
-        if (cutMode && shift && !blueprintBusy) return Intent.STORAGE;
-        if (stage == Stage.SELECTING) return Intent.MARK;
+        if (stage == Stage.SELECTING) return shift && !alt && !control ? Intent.CONFIRM_SELECTION : Intent.MARK;
+        if (shift && alt && !control) return Intent.SELECT;
+        if (cutMode && alt && !shift) return Intent.UNDO;
+        if (cutMode && shift) return Intent.STORAGE;
         if (stage == Stage.MOVING) return Intent.LOCK;
         if (stage == Stage.LOCKED) return Intent.CONFIRM;
-        if (blueprintBusy) return Intent.NONE;
-        if (cutMode) {
-            if (alt) return Intent.UNDO;
-            return Intent.STORAGE;
-        }
+        if (cutMode) return Intent.STORAGE;
         return shift ? Intent.SWITCHER : Intent.NONE;
     }
 
@@ -103,11 +94,9 @@ final class HologramCutInput {
     }
 
     static boolean requiresCutReady(Intent intent) {
-        return intent == Intent.SELECT || intent == Intent.PREVIEW
-            || intent == Intent.UNDO
-            || intent == Intent.MORE
+        return intent == Intent.PREVIEW || intent == Intent.UNDO
             || intent == Intent.CONFIRM_SELECTION
-            || intent == Intent.MARK
+            || intent == Intent.LOCK
             || intent == Intent.CONFIRM;
     }
 

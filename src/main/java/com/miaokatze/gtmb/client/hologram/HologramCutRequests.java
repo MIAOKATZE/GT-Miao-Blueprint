@@ -80,6 +80,12 @@ final class HologramCutRequests {
         return false;
     }
 
+    /** An expired operation still owns writes, but must leave its manual verification control reachable. */
+    boolean writingInFlight() {
+        for (Request request : requests.values()) if (!request.expired && request.writesWorld()) return true;
+        return false;
+    }
+
     Request current(boolean includeDirectory) {
         Request directory = null;
         for (Request request : requests.values()) {

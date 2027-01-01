@@ -330,12 +330,12 @@ final class HologramCutWorld {
                 candidates.add(candidate);
             }
             for (int i = 0; i < candidates.size(); i++) {
-                try {
-                    candidateStates.add(tileState(candidates.get(i)));
-                } catch (RuntimeException | LinkageError failure) {
-                    String block = cells.getCompoundTagAt(i)
-                        .getString("block");
-                    throw new IOException("无法读取暂存方块 " + block + " 的完整状态。暂存已保留，请联系管理员查看日志。", failure);
+                // A native writer can export mutable tags or consume a one-shot flag. Prove repeatability
+                // on the detached tile, before parking any original or exposing a candidate to Forge.
+                candidateStates.add(readCandidate(i, true));
+                if (candidates.get(i) != null) {
+                    fence.require();
+                    verifyCandidate(i);
                 }
                 fence.require();
             }
@@ -384,13 +384,41 @@ final class HologramCutWorld {
             }
         }
 
-        void verifyStaged(NBTTagCompound entry) throws IOException {
-            for (int i = 0; i < candidates.size(); i++) {
-                TileEntity candidate = candidates.get(i);
-                if (candidate != null && (candidate.isInvalid() || candidate.getWorldObj() != world)
-                    || !sameNbt(candidateStates.get(i), tileState(candidate)))
-                    throw new IOException("保护回调改变了候选方块实体内容，原日志已保留");
+        private NBTTagCompound readCandidate(int i, boolean snapshot) throws IOException {
+            TileEntity candidate = candidates.get(i);
+            if (candidate == null) return null;
+            NBTTagCompound cell = stagedEntry.getTagList("cells", 10)
+                .getCompoundTagAt(i);
+            String block = cell.getString("block");
+            try {
+                if (candidate.isInvalid() || candidate.getWorldObj() != world)
+                    throw new IOException("暂存方块 " + block + " 已失效，请联系管理员查看日志。");
+                NBTTagCompound state = tileState(candidate);
+                if (candidate.isInvalid() || candidate.getWorldObj() != world
+                    || candidate.xCoord != x + cell.getInteger("x")
+                    || candidate.yCoord != y + cell.getInteger("y")
+                    || candidate.zCoord != z + cell.getInteger("z"))
+                    throw new IOException("读取暂存方块 " + block + " 时位置或状态发生变化，请联系管理员查看日志。");
+                return snapshot ? (NBTTagCompound) state.copy() : state;
+            } catch (RuntimeException | LinkageError failure) {
+                throw new IOException("无法读取暂存方块 " + block + " 的完整状态。暂存已保留，请联系管理员查看日志。", failure);
             }
+        }
+
+        private void verifyCandidate(int i) throws IOException {
+            NBTTagCompound expected = candidateStates.get(i), actual = readCandidate(i, false);
+            if (sameNbt(expected, actual)) return;
+            String block = stagedEntry.getTagList("cells", 10)
+                .getCompoundTagAt(i)
+                .getString("block");
+            // Only the outer message is sent to the player. Reuse the two observed states for server diagnostics.
+            throw new IOException(
+                staged ? "放置检查期间 " + block + " 的数据发生变化，请联系管理员核对现场。" : "暂存方块 " + block + " 两次读取的数据不一致，已停止放置并保留暂存。",
+                new IOException("Cut candidate cell " + i + " " + firstNbtDifference(expected, actual)));
+        }
+
+        void verifyStaged(NBTTagCompound entry) throws IOException {
+            for (int i = 0; i < candidates.size(); i++) verifyCandidate(i);
             verifyBoundChunks(stagedSections);
             verifyPhysical(stagedEntry, candidates);
         }
@@ -465,11 +493,16 @@ final class HologramCutWorld {
         return section;
     }
 
-    /**
-     * Never overwrite a third state after an interrupted transaction; already restored originals keep their identity.
-     */
+    enum Recovery {
+        COMMIT,
+        ROLLBACK,
+        VERIFY_RESTORED
+    }
+
+    /** Never release a stored copy just because removing the temporary blocks could have recreated the old site. */
     static NBTTagCompound recoveryChanges(WorldServer world, NBTTagCompound before, NBTTagCompound candidate, int x,
-        int y, int z, boolean candidateAir, boolean rollback) throws IOException {
+        int y, int z, boolean candidateAir, Recovery mode) throws IOException {
+        boolean rollback = mode != Recovery.COMMIT;
         before = HologramBwMaterialCompatibility.forRestoration(before);
         candidate = HologramBwMaterialCompatibility.forRestoration(candidate);
         HologramCutEntry.validate(before);
@@ -494,6 +527,8 @@ final class HologramCutWorld {
             boolean isCandidate = matchesCell(world, newCell, px, py, pz, candidateAir);
             if (!isBefore && !isCandidate)
                 throw new IOException("剪切恢复发现前后图之外的现场变化，已阻止覆盖并保留日志 at [" + px + "," + py + "," + pz + "]");
+            if (mode == Recovery.ROLLBACK && !isCandidate || mode == Recovery.VERIFY_RESTORED && !isBefore)
+                throw new IOException("无法确认临时放置的方块是否已安全撤回，暂存仍锁定。请联系管理员核对现场。");
             if (rollback ? !isBefore : !isCandidate) cells.appendTag((rollback ? oldCell : newCell).copy());
         }
         if (cells.tagCount() == 0) return null;

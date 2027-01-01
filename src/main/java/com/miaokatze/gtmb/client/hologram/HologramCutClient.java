@@ -50,6 +50,9 @@ final class HologramCutClient {
     private boolean modelPreviewSupported;
     private HologramCutRawPreviewSession worldModelRenderer;
     private String pendingRecovery = "", pendingRecoveryOp = "";
+    // A passive list can supply a connection-scoped lookup only. It never proves a completed write.
+    private String recoveryTicket = "";
+    private boolean recoveryPending;
     private int dimension;
     private boolean loaded, directoryUnavailable, rightDown;
     private boolean skipNamePrompt;
@@ -142,6 +145,7 @@ final class HologramCutClient {
 
     boolean confirmContinuous() {
         if (!continuousActive()) return false;
+        if (selectionBusy() || blueprintBusy()) return true;
         int closeRejections = selection.polygonCloseRejections();
         try {
             selection.confirmContinuous();
@@ -175,6 +179,8 @@ final class HologramCutClient {
             modelPreviewSupported = false;
             pendingRecovery = "";
             pendingRecoveryOp = "";
+            recoveryTicket = "";
+            recoveryPending = false;
             dimension = mc.thePlayer == null ? 0 : mc.thePlayer.dimension;
             entries.clear();
             requests.clear();
@@ -237,7 +243,7 @@ final class HologramCutClient {
             if (alt()) openTransform();
             else rotate(key(Keyboard.KEY_LCONTROL) || key(Keyboard.KEY_RCONTROL) ? 0 : 1, 1);
         }
-        selectionInput.tick(selection, cameraReady && selecting() && held() && !busy() && !blueprintBusy());
+        selectionInput.tick(selection, cameraReady && selecting() && held() && !selectionBusy() && !blueprintBusy());
         lockedNudge();
         advanceModelRequest(System.nanoTime());
     }
@@ -327,12 +333,7 @@ final class HologramCutClient {
             mode(),
             key(Keyboard.KEY_LCONTROL) || key(Keyboard.KEY_RCONTROL));
         if (!HologramCutInput.allowsWorldAction(intent, HologramBackgroundTasks.busy())) return;
-        if (HologramCutInput.requiresCutReady(intent)
-            && (demolitionMode ? busy() : intent == HologramCutInput.Intent.SELECT ? cutUnavailable() : busy())) {
-            if (demolitionMode) status.show(text("waiting"));
-            else retryCutStorage();
-            return;
-        }
+        if (HologramCutInput.requiresCutReady(intent) && busy()) return;
         switch (intent) {
             case SWITCHER:
                 mc().displayGuiScreen(new HologramCutModeScreen());
@@ -342,6 +343,7 @@ final class HologramCutClient {
                 else beginSelection();
                 break;
             case MORE:
+                if (selectionBusy()) return;
                 try {
                     selection.beginNext(HologramClient.controlHeld() ? "subtract" : "add");
                 } catch (java.io.IOException invalid) {
@@ -439,7 +441,7 @@ final class HologramCutClient {
 
     boolean cameraClick(int button) {
         if (!cameraContext() || mc().currentScreen != null || blueprintBusy()) return false;
-        if (busy()) return true;
+        if (selecting() ? selectionBusy() : busy()) return true;
         if (selecting()) {
             HologramSelectionInput.CameraAction action = HologramSelectionInput
                 .cameraAction(button, HologramClient.controlHeld(), shift(), alt(), false, continuousActive());
@@ -452,7 +454,7 @@ final class HologramCutClient {
     }
 
     void beginSelection() {
-        if (HologramBackgroundTasks.busy() || blueprintBusy()) return;
+        if (HologramBackgroundTasks.busy() || blueprintBusy() || requests.writing()) return;
         HologramClient.leaveControllerProjection();
         cutMode = true;
         demolitionMode = false;
@@ -483,15 +485,17 @@ final class HologramCutClient {
         locked = null;
         lockedBounds = null;
         nudgeContext++;
-        status.show(text(demolitionMode ? "demolitionSelection" : "selection"));
+        if (demolitionMode || status.directoryReason()
+            .isEmpty()) status.show(text(demolitionMode ? "demolitionSelection" : "selection"));
+    }
+
+    /** Corners, polygon edits and local shortcuts require no directory or server round trip. */
+    private boolean selectionBusy() {
+        return demolitionMode ? busy() : HologramBackgroundTasks.busy() || requests.writing();
     }
 
     private void mark(boolean firstCorner) {
-        if (busy()) {
-            if (demolitionMode) status.show(text("waiting"));
-            else retryCutStorage();
-            return;
-        }
+        if (selectionBusy()) return;
         int[] point = HologramClient.cutAnchor(false);
         if (point == null) {
             HologramClient.invalidCameraTarget();
@@ -512,7 +516,7 @@ final class HologramCutClient {
 
     /** A complete pair remains editable until a separate Shift-right confirmation. */
     private void confirmSelection() {
-        if (selection.continuousActive()) return;
+        if (busy() || selection.continuousActive()) return;
         final NBTTagCompound chosen = selection.snapshot();
         final int[] bounds;
         try {
@@ -556,10 +560,7 @@ final class HologramCutClient {
 
     private void submitCut(NBTTagCompound chosen, int[] bounds, String name, boolean skipPrompt, ToolProof proof) {
         if (!toolCurrent(proof) || !selecting() || selection == null || !chosen.equals(selection.snapshot())) return;
-        if (busy()) {
-            retryCutStorage();
-            return;
-        }
+        if (busy()) return;
         NBTTagCompound n = action("cut", "");
         n.setString("name", name);
         n.setTag("areaSelection", chosen);
@@ -594,7 +595,7 @@ final class HologramCutClient {
     }
 
     List<NBTTagCompound> entries() {
-        return java.util.Collections.unmodifiableList(entries);
+        return directoryReady() ? java.util.Collections.unmodifiableList(entries) : java.util.Collections.emptyList();
     }
 
     String selected() {
@@ -653,11 +654,39 @@ final class HologramCutClient {
 
     /** A read-only manager may open before directory sync; world transactions still own their boundary. */
     boolean workspaceSwitchBusy() {
-        return HologramBackgroundTasks.busy() || requests.writing();
+        return HologramBackgroundTasks.busy() || requests.writingInFlight();
     }
 
     private boolean cutUnavailable() {
-        return !loaded || directoryUnavailable || requests.writing();
+        return !directoryReady() || requests.writing();
+    }
+
+    private boolean directoryReady() {
+        return loaded && !directoryUnavailable
+            && pendingRecovery.isEmpty()
+            && requests.unresolvedWrite()
+                .isEmpty();
+    }
+
+    String directoryNotice() {
+        if (directoryReady()) return "";
+        if (recoveryPending || !pendingRecovery.isEmpty()
+            || !requests.unresolvedWrite()
+                .isEmpty())
+            return text("recoveryPending");
+        return text(syncingDirectory() ? "syncing" : "syncRequired");
+    }
+
+    String directoryDetail() {
+        if (directoryReady()) return "";
+        if (syncingDirectory()) return text("syncing");
+        String reason = status.directoryReason();
+        if (!reason.isEmpty()) return reason;
+        return text(
+            recoveryPending && recoveryTicket.isEmpty()
+                && pendingRecovery.isEmpty()
+                && requests.unresolvedWrite()
+                    .isEmpty() ? "recoveryAdmin" : "storage.sync_help");
     }
 
     boolean syncingDirectory() {
@@ -675,6 +704,7 @@ final class HologramCutClient {
 
     /** Only existing explicit Sync buttons can ask to continue a known earlier operation. */
     void retryDirectory() {
+        if (!held() || !currentPeer() || workspaceSwitchBusy()) return;
         if (!requests.unresolvedDemolition()
             .isEmpty()) {
             refreshDirectory();
@@ -683,8 +713,10 @@ final class HologramCutClient {
         if (requests.active("list")) return;
         String known = requests.unresolvedWrite();
         if (known.isEmpty()) known = pendingRecovery;
-        if (known.isEmpty()) refreshDirectory();
-        else if (requireBoundsPeer()) request("list", known);
+        if (!known.isEmpty()) {
+            if (requireBoundsPeer()) request("list", known);
+        } else if (!recoveryTicket.isEmpty()) request("list", recoveryTicket);
+        else refreshDirectory();
     }
 
     private boolean currentPeer() {
@@ -705,14 +737,6 @@ final class HologramCutClient {
 
     static UUID acceptedBoundsProof(String operation, boolean acceptedDirectory, NBTTagCompound reply) {
         return "list".equals(operation) && acceptedDirectory ? HologramCutProtocol.boundsProof(reply) : null;
-    }
-
-    private void retryCutStorage() {
-        status.directoryFailed(text("syncRequired"));
-        // An in-flight write keeps its original timeout and identity; never resend it.
-        if (!requests.busy() || !requests.unresolvedWrite()
-            .isEmpty()) refreshDirectory();
-        openStorageWorkspace();
     }
 
     /** Use the existing stock pane and local editor root; a server reply never opens a screen. */
@@ -768,7 +792,7 @@ final class HologramCutClient {
     }
 
     void beginPreview() {
-        if (!requireBoundsPeer() || busy() || blueprintBusy() || HologramBackgroundTasks.busy()) return;
+        if (!requireBoundsPeer() || !directoryReady() || busy() || blueprintBusy()) return;
         if (selected.isEmpty() || entries.isEmpty()) {
             status.show(text("emptyPreview"));
             return;
@@ -794,11 +818,7 @@ final class HologramCutClient {
 
     /** Browsing never changes the world preview; an explicit storage action starts it once. */
     void beginStoragePlacement(String id) {
-        if (!held() || !requireBoundsPeer()
-            || busy()
-            || blueprintBusy()
-            || HologramBackgroundTasks.busy()
-            || !containsEntry(id)) return;
+        if (!canUseStorageEntry(id) || !requireBoundsPeer() || blueprintBusy()) return;
         stage = HologramCutInput.Stage.IDLE;
         select(id);
         beginPreview();
@@ -827,7 +847,7 @@ final class HologramCutClient {
 
     /** Editor controls share the tool's held-item, directory and unresolved-write gates. */
     boolean canUseStorageEntry(String id) {
-        return held() && !busy() && containsEntry(id);
+        return held() && directoryReady() && !busy() && containsEntry(id);
     }
 
     static final class UndoProof {
@@ -842,8 +862,9 @@ final class HologramCutClient {
     }
 
     UndoProof armStorageUndo(String id) {
+        if (!canUseStorageEntry(id)) return null;
         ToolProof tool = captureTool();
-        if (tool == null || busy()) return null;
+        if (tool == null) return null;
         ClipBounds bounds = clipboardBounds(id);
         if (bounds == null) {
             status.show(UNAVAILABLE_BOUNDS);
@@ -854,15 +875,9 @@ final class HologramCutClient {
 
     /** Final existing confirmation: exact original tool, connection and selected row must all survive. */
     void requestStorageUndo(UndoProof proof) {
-        if (proof == null || !toolCurrent(proof.tool)) return;
+        if (proof == null || !toolCurrent(proof.tool) || !canUseStorageEntry(proof.bounds.id)) return;
         if (!proof.bounds.sameEntry(clipboardBounds(proof.bounds.id))) {
             status.show(UNAVAILABLE_BOUNDS);
-            return;
-        }
-        if (busy()) {
-            status.directoryFailed(text("syncRequired"));
-            if (!requests.busy() || !requests.unresolvedWrite()
-                .isEmpty()) refreshDirectory();
             return;
         }
         NBTTagCompound n = action("undo", proof.bounds.id);
@@ -974,10 +989,7 @@ final class HologramCutClient {
             status.show(UNAVAILABLE_BOUNDS);
             return;
         }
-        if (busy()) {
-            retryCutStorage();
-            return;
-        }
+        if (busy()) return;
         NBTTagCompound n = action("paste", bounds.id);
         n.setLong("entrySequence", bounds.sequence);
         n.setInteger("originX", at[0]);
@@ -1029,7 +1041,7 @@ final class HologramCutClient {
     }
 
     void chooseCutMode() {
-        if (blueprintBusy() || HologramBackgroundTasks.busy()) return;
+        if (blueprintBusy() || HologramBackgroundTasks.busy() || requests.writing()) return;
         cancel();
         beginSelection();
     }
@@ -1139,23 +1151,31 @@ final class HologramCutClient {
             receiveDemolition(n, reply);
             return;
         }
-        boolean recoveryPending = "recovery_pending".equals(n.getString("code"));
-        boolean acceptedDirectory = n.getBoolean("success") && n.hasKey("entries", 9) && !recoveryPending;
+        boolean pending = "recovery_pending".equals(n.getString("code"));
+        boolean acceptedDirectory = n.getBoolean("success") && n.hasKey("entries", 9) && !pending;
         if ("list".equals(op) && acceptedDirectory) {
             boundsCapability = acceptedBoundsProof(op, true, n);
             modelPreviewSupported = boundsCapability != null && ("model_preview_available".equals(n.getString("code"))
                 || n.hasKey("cutModelPreview", 1) && n.getBoolean("cutModelPreview"));
         }
         if ("bounds_protocol_required".equals(n.getString("code"))) boundsCapability = null;
-        if (recoveryPending && reply.writesWorld() && boundsCapability != null) {
-            pendingRecovery = reply.id;
-            pendingRecoveryOp = op;
+        if (pending) {
+            recoveryPending = true;
+            if (reply.writesWorld() && boundsCapability != null) {
+                pendingRecovery = reply.id;
+                pendingRecoveryOp = op;
+            } else if ("list".equals(op) && reply.target.isEmpty()) {
+                String ticket = n.getString("id");
+                recoveryTicket = HologramCutModel.canonicalId(ticket) ? ticket : "";
+            }
         }
-        if (recoveryPending || !n.getBoolean("success") && reply.writesWorld()) directoryUnavailable = true;
+        if (pending || !n.getBoolean("success") && reply.writesWorld()) directoryUnavailable = true;
         if (n.getBoolean("success")) {
             operationProgress.finish(reply.id, System.nanoTime());
         } else if (operationProgress.matches(reply.id)) operationProgress.clear();
         if (acceptedDirectory) {
+            recoveryTicket = "";
+            recoveryPending = false;
             loaded = true;
             // This choice is one-way until leaving the save; a delayed older directory cannot undo it.
             skipNamePrompt = skipNamePrompt || HologramCutNaming.skipsPrompt(n);
@@ -1241,7 +1261,7 @@ final class HologramCutClient {
     }
 
     private boolean canRequestModel() {
-        return modelPreviewSupported && held() && currentPeer() && !busy();
+        return modelPreviewSupported && held() && currentPeer() && directoryReady() && !busy();
     }
 
     private void advanceModelRequest(long now) {
@@ -1369,14 +1389,14 @@ final class HologramCutClient {
             }
             return true;
         }
-        if (cutMode && !active()) lines.add(text("cutModeHint"));
+        if (cutMode && !active() && directoryReady()) lines.add(text("cutModeHint"));
         if (active()) lines.add(
             text(
                 (stage == HologramCutInput.Stage.SELECTING ? "selection"
                     : stage == HologramCutInput.Stage.MOVING ? "moving" : "locked")
                     + (HologramIsometricCamera.INSTANCE.active() ? ".camera" : "")));
-        else lines.add(text(entries.isEmpty() ? "idle" : busy() ? "recoveryGuide" : "queued"));
-        if (!entries.isEmpty()) {
+        else if (directoryReady()) lines.add(text(entries.isEmpty() ? "idle" : "queued"));
+        if (directoryReady() && !entries.isEmpty()) {
             int index = 0;
             for (int i = 0; i < entries.size(); i++) if (selected.equals(
                 entries.get(i)
@@ -1394,7 +1414,8 @@ final class HologramCutClient {
                 lines.add("R: Y +90 | Ctrl+R: X +90 | Alt+R: " + text("transform"));
             if (model(selected) == null) lines.add("仅显示范围；确认后由服务器核对实际方块与权限。");
         }
-        if (!status().isEmpty() && !lines.contains(status())) lines.add(status());
+        if (!directoryReady()) lines.add(directoryNotice() + " · " + text("recoveryGuide"));
+        else if (!status().isEmpty() && !lines.contains(status())) lines.add(status());
         HologramProgress progress = progress(false);
         if (progress != null) lines.add(HologramProgressView.summary(progress, System.nanoTime()));
         return true;
@@ -1498,14 +1519,7 @@ final class HologramCutClient {
     static NBTTagCompound directoryRow(NBTTagCompound input) {
         if (!input.hasKey("id", 8)) return null;
         String id = input.getString("id");
-        if (id.length() != 36) return null;
-        try {
-            if (!UUID.fromString(id)
-                .toString()
-                .equals(id)) return null;
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
+        if (!HologramCutModel.canonicalId(id)) return null;
         NBTTagCompound row = new NBTTagCompound();
         row.setString("id", id);
         if (input.hasKey("name", 8)) try {

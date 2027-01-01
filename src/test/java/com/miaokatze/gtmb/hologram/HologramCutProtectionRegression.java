@@ -29,6 +29,7 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.server.MinecraftServer;
@@ -180,7 +181,8 @@ public final class HologramCutProtectionRegression {
                 } finally {
                     guard.expectedContents = 3;
                 }
-                recovery(world, player, guard, storage);
+                approvedAfterReconnect(world, player, guard, storage, capture);
+                recovery(world, player, guard, storage, capture);
                 contestedStages(unsafe, world, guard, channel, capture);
             } finally {
                 HologramWorkspace.revokeActionEndpoint(player);
@@ -957,6 +959,25 @@ public final class HologramCutProtectionRegression {
             ObservedChest.beforeWrite = null;
         }
 
+        int[] snapshots = { 0 };
+        ObservedChest.beforeWrite = tile -> {
+            if (tile.xCoord == targetX + 1 && tile != target && ++snapshots[0] == 2) tile.getStackInSlot(0).stackSize++;
+        };
+        try {
+            NBTTagCompound unstable = wireReply(player, paste, capture);
+            SimpleAssert.that(
+                !unstable.getBoolean("success") && "failed".equals(unstable.getString("code"))
+                    && snapshots[0] == 2
+                    && guard.places == places
+                    && world.getBlock(targetX, 200, 0) == Blocks.stone
+                    && world.getTileEntity(targetX + 1, 200, 0) == target
+                    && target.getStackInSlot(0).stackSize == 9
+                    && before.equals(storage.load()),
+                "unstable detached inventory is refused before staging and leaves no pending journal");
+        } finally {
+            ObservedChest.beforeWrite = null;
+        }
+
         NBTTagCompound synced = wireReply(player, request("list"), capture);
         UUID syncedProof = HologramCutProtocol.boundsProof(synced);
         SimpleAssert.that(synced.getBoolean("success") && syncedProof != null, "normal list sync remains available");
@@ -1252,6 +1273,126 @@ public final class HologramCutProtectionRegression {
                 && state.getTagList("requests", 10)
                     .tagCount() == 1,
             contest + ": never promote to redo or consume the source row/operation receipt");
+        if (contest == Contest.CANDIDATE_NBT)
+            rollbackAfterReconnect(world, player, guard, storage, capture, targetX, observed[0], file, state);
+    }
+
+    private static String recoveryTicket(Actor player, CutCapture capture, String operation) throws Exception {
+        NBTTagCompound list = request("list");
+        HologramCutProtocol.markPassiveList(list);
+        NBTTagCompound reply = wireReply(player, list, capture);
+        String ticket = reply.getString("id");
+        SimpleAssert.that(
+            "recovery_pending".equals(reply.getString("code")) && !reply.getBoolean("success")
+                && HologramCutEntry.canonicalId(ticket)
+                && !ticket.equals(operation)
+                && !reply.hasKey("entries")
+                && !reply.hasKey("reconciledRequestId")
+                && HologramCutProtocol.boundsProof(reply) == null,
+            "a passive query exposes only an opaque retry handle, never the pending payload or write capability");
+        return ticket;
+    }
+
+    private static NBTTagCompound retry(Actor player, CutCapture capture, String id) throws Exception {
+        NBTTagCompound request = request("list");
+        request.setString("id", id);
+        return wireReply(player, request, capture);
+    }
+
+    private static void reconnect(Actor player) throws Exception {
+        HologramWorkspace.revokeActionEndpoint(player);
+        HologramCutService.disconnected(player);
+        player.playerNetServerHandler.netManager.channel()
+            .close();
+        connect(player);
+        HologramWorkspace.publishActionEndpoint(player, false);
+    }
+
+    private static void rollbackAfterReconnect(Scene world, Actor player, Guard guard, HologramCutStorage storage,
+        CutCapture capture, int targetX, ObservedChest live, Path file, NBTTagCompound state) throws Exception {
+        String operation = state.getCompoundTag("pending")
+            .getCompoundTag("authorization")
+            .getString("requestId");
+        int events = guard.breaks + guard.places;
+        byte[] journal = Files.readAllBytes(file);
+        String old = recoveryTicket(player, capture, operation);
+        reconnect(player);
+        // Return to the exact candidate so a false admission here would actually roll it back.
+        live.getStackInSlot(0).stackSize = 3;
+        String current = null;
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 1) current = recoveryTicket(player, capture, operation);
+            for (String stale : new String[] { old, operation }) {
+                NBTTagCompound denied = retry(player, capture, stale);
+                SimpleAssert.that(
+                    !denied.getBoolean("success") && !denied.hasKey("entries")
+                        && world.getTileEntity(targetX, 200, 0) == live
+                        && Arrays.equals(journal, Files.readAllBytes(file)),
+                    "a previous connection's ticket and receipt both fail before and after a fresh passive LIST");
+            }
+        }
+        SimpleAssert.that(!old.equals(current), "a recovery handle belongs to a single connection");
+        try {
+            player.capabilities.allowEdit = false;
+            SimpleAssert.that(!retry(player, capture, current).getBoolean("success"), "no edit rights, no recovery");
+            player.capabilities.allowEdit = true;
+            player.inventory.currentItem = 1;
+            SimpleAssert.that(!retry(player, capture, current).getBoolean("success"), "no projector, no recovery");
+        } finally {
+            player.capabilities.allowEdit = true;
+            player.inventory.currentItem = 0;
+        }
+        live.getStackInSlot(0).stackSize = 4;
+        NBTTagCompound contested = retry(player, capture, current);
+        SimpleAssert.that(
+            "recovery_pending".equals(contested.getString("code")) && !contested.hasKey("entries")
+                && world.getTileEntity(targetX, 200, 0) == live
+                && live.getStackInSlot(0).stackSize == 4
+                && Arrays.equals(journal, Files.readAllBytes(file)),
+            "even an exact recovery ticket cannot replace an intervening inventory or unlock its clipboard");
+        // A third party can remove the contested contents and make the cell look exactly like the original.
+        ItemStack candidate = live.getStackInSlot(0);
+        live.setInventorySlotContents(0, new ItemStack(Items.diamond, 8));
+        NBTTagCompound original = state.getCompoundTag("pending")
+            .getCompoundTag("entry")
+            .getTagList("cells", 10)
+            .getCompoundTagAt(0);
+        NBTTagCompound snapshot = new NBTTagCompound();
+        live.writeToNBT(snapshot);
+        SimpleAssert.that(
+            HologramCutWorld.sameNbt(snapshot, HologramCutEntry.relocatedTile(original, targetX, 200, 0)),
+            "the external change exactly matches the recorded before-image inventory");
+        NBTTagCompound ambiguous = retry(player, capture, current);
+        SimpleAssert.that(
+            !ambiguous.getBoolean("success") && "recovery_pending".equals(ambiguous.getString("code"))
+                && !ambiguous.hasKey("entries")
+                && world.getTileEntity(targetX, 200, 0) == live
+                && live.getStackInSlot(0)
+                    .getItem() == Items.diamond
+                && live.getStackInSlot(0).stackSize == 8
+                && Arrays.equals(journal, Files.readAllBytes(file)),
+            "an apparent return to the original after a conflict cannot release the contested clipboard");
+        live.setInventorySlotContents(0, candidate);
+        live.getStackInSlot(0).stackSize = 3;
+        NBTTagCompound checked = retry(player, capture, current);
+        state.removeTag("pending");
+        ObservedChest restored = (ObservedChest) world.getTileEntity(targetX, 200, 0);
+        SimpleAssert.that(
+            checked.getBoolean("success") && HologramCutProtocol.boundsProof(checked) != null
+                && !checked.hasKey("reconciledRequestId")
+                && !checked.hasKey("requestCompleted")
+                && restored.getStackInSlot(0)
+                    .getItem() == Items.diamond
+                && restored.getStackInSlot(0).stackSize == 8
+                && state.equals(storage.load()),
+            "explicit recovery restores only the target and retains the exact source and nonce list");
+        restored.getStackInSlot(0).stackSize--;
+        retry(player, capture, current);
+        SimpleAssert.that(
+            world.getTileEntity(targetX, 200, 0) == restored && restored.getStackInSlot(0).stackSize == 7
+                && state.equals(storage.load())
+                && events == guard.breaks + guard.places,
+            "a repeated retry never restores consumed items or dispatches permission events");
     }
 
     private static void unchanged(Scene world, ObservedChest target, HologramCutStorage storage, NBTTagCompound before)
@@ -1266,7 +1407,103 @@ public final class HologramCutProtectionRegression {
         SimpleAssert.that(before.equals(storage.load()), "veto leaves clipboard, pending state and nonces unchanged");
     }
 
-    private static void recovery(Scene world, Actor player, Guard guard, HologramCutStorage storage) throws Exception {
+    private static void approvedAfterReconnect(Scene world, Actor player, Guard guard, HologramCutStorage storage,
+        CutCapture capture) throws Exception {
+        int sourceX = 90, destinationX = 94, events = guard.breaks + guard.places;
+        ObservedChest source = chest(world, sourceX, Items.emerald, 3);
+        NBTTagCompound state = storage.load();
+        NBTTagCompound entry = HologramCutEntry.capture(world, sourceX, 200, 0, 1, 1, 1);
+        String cutId = entry.getString("id");
+        state.setLong("sequence", state.getLong("sequence") + 1);
+        entry.setLong("sequence", state.getLong("sequence"));
+        state.getTagList("entries", 10)
+            .appendTag(entry);
+        NBTTagCompound cutReceipt = new NBTTagCompound();
+        cutReceipt.setString("id", cutId);
+        state.getTagList("requests", 10)
+            .appendTag(cutReceipt);
+        NBTTagCompound cut = pending(entry, sourceX, true, null);
+        storage.markPending(cut, "cut", cutId, true);
+        state.setTag("pending", cut);
+        storage.save(state);
+        reconnect(player);
+        String ticket = recoveryTicket(player, capture, cutId);
+        SimpleAssert.that(
+            world.getTileEntity(sourceX, 200, 0) == source && state.equals(storage.load()),
+            "a passive reconnect never clears the source or acknowledges a pending cut");
+        NBTTagCompound result = retry(player, capture, ticket);
+        state.removeTag("pending");
+        retry(player, capture, ticket);
+        SimpleAssert.that(
+            result.getBoolean("success") && result.getTagList("entries", 10)
+                .tagCount() == 1
+                && world.getBlock(sourceX, 200, 0) == Blocks.air
+                && source.invalidations == 1
+                && state.equals(storage.load()),
+            "only explicit recovery removes the original once and keeps the sole approved clipboard entry");
+
+        var pose = new com.miaokatze.gtmb.api.CutTransforms.Transform(1, 0, 0, 0);
+        NBTTagCompound transformed = HologramBwMaterialCompatibility
+            .forRestoration(HologramCutTransforms.applyForPlacement(entry, pose, destinationX, 200, 0));
+        NBTTagCompound paste = pending(transformed, destinationX, false, cutId);
+        paste.setTag("before", HologramCutEntry.capture(world, destinationX, 200, 0, 1, 1, 1));
+        String pasteId = UUID.randomUUID()
+            .toString();
+        storage.markPending(paste, "paste", pasteId, true);
+        state.setTag("pending", paste);
+        NBTTagCompound pasteReceipt = new NBTTagCompound();
+        pasteReceipt.setString("id", pasteId);
+        state.getTagList("requests", 10)
+            .appendTag(pasteReceipt);
+        storage.save(state);
+        reconnect(player);
+        String placeTicket = recoveryTicket(player, capture, pasteId);
+        NBTTagCompound stale = (NBTTagCompound) state.copy();
+        stale.getTagList("entries", 10)
+            .getCompoundTagAt(0)
+            .setLong("sequence", entry.getLong("sequence") + 1);
+        storage.save(stale);
+        SimpleAssert.that(
+            !retry(player, capture, placeTicket).getBoolean("success") && stale.equals(storage.load())
+                && world.getBlock(destinationX, 200, 0) == Blocks.air,
+            "a changed source revision cannot be consumed even when the destination still matches");
+        NBTTagCompound changed = (NBTTagCompound) state.copy();
+        changed.getTagList("entries", 10)
+            .getCompoundTagAt(0)
+            .getTagList("cells", 10)
+            .getCompoundTagAt(0)
+            .getCompoundTag("tile")
+            .getTagList("Items", 10)
+            .getCompoundTagAt(0)
+            .setByte("Count", (byte) 2);
+        storage.save(changed);
+        SimpleAssert.that(
+            !state.equals(changed) && !retry(player, capture, placeTicket).getBoolean("success")
+                && changed.equals(storage.load())
+                && world.getBlock(destinationX, 200, 0) == Blocks.air,
+            "matching id and revision cannot substitute an inventory that differs from the approved rotated paste");
+        storage.save(state);
+        NBTTagCompound placed = retry(player, capture, placeTicket);
+        ObservedChest destination = (ObservedChest) world.getTileEntity(destinationX, 200, 0);
+        state.removeTag("pending");
+        state.setTag("entries", new NBTTagList());
+        SimpleAssert.that(
+            placed.getBoolean("success") && destination.getStackInSlot(0)
+                .getItem() == Items.emerald
+                && destination.getStackInSlot(0).stackSize == 3
+                && state.equals(storage.load()),
+            "approved placement transfers the complete original inventory and consumes just its clipboard entry");
+        destination.getStackInSlot(0).stackSize--;
+        retry(player, capture, placeTicket);
+        SimpleAssert.that(
+            world.getTileEntity(destinationX, 200, 0) == destination && destination.getStackInSlot(0).stackSize == 2
+                && state.equals(storage.load())
+                && events == guard.breaks + guard.places,
+            "repeating recovery cannot restock the transferred chest or rerun approval");
+    }
+
+    private static void recovery(Scene world, Actor player, Guard guard, HologramCutStorage storage, CutCapture capture)
+        throws Exception {
         ObservedChest source = chest(world, 0, Items.redstone, 6);
         NBTTagCompound entry = HologramCutEntry.capture(world, 0, 200, 0, 1, 1, 1);
         String id = UUID.randomUUID()
@@ -1293,6 +1530,11 @@ public final class HologramCutProtectionRegression {
             !HologramCutService.execute(player, list)
                 .getBoolean("success"),
             "list cannot promote a legacy pending transaction");
+        HologramCutProtocol.markPassiveList(list);
+        NBTTagCompound legacyReply = wireReply(player, list, capture);
+        SimpleAssert.that(
+            !legacyReply.getBoolean("success") && !legacyReply.hasKey("id") && !legacyReply.hasKey("entries"),
+            "a legacy pending record without authorization cannot produce a recovery ticket");
         SimpleAssert
             .that(Arrays.equals(legacy, Files.readAllBytes(file)), "legacy pending file is retained byte for byte");
         HologramCutService.startupRecovery();
@@ -1456,13 +1698,17 @@ public final class HologramCutProtectionRegression {
         player.inventory.mainInventory[0] = new ItemStack(new ItemNekoHologramProjector());
         player.capabilities = new PlayerCapabilities();
         player.editable = true;
+        connect(player);
+        return player;
+    }
+
+    private static void connect(Actor player) throws Exception {
         NetworkManager connection = new NetworkManager(false);
         for (Field field : NetworkManager.class.getDeclaredFields()) if (field.getType() == Channel.class) {
             field.setAccessible(true);
             field.set(connection, new EmbeddedChannel(new ChannelInboundHandlerAdapter()));
         }
         new NetHandlerPlayServer(null, connection, player);
-        return player;
     }
 
     private static ObservedChest chest(Scene world, int x, net.minecraft.item.Item item, int count) {

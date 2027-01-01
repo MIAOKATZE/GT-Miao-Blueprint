@@ -19,6 +19,10 @@ final class HologramCutStorage {
     private final UUID owner;
     private final Path file;
 
+    UUID owner() {
+        return owner;
+    }
+
     HologramCutStorage(Path root, UUID owner) {
         this.owner = owner;
         file = root.resolve("gtmb-cut")

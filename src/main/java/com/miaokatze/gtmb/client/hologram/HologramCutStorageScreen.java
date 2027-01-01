@@ -52,10 +52,15 @@ final class HologramCutStorageScreen extends HologramMuiScreen {
         return HologramCutStoragePreview.text(key);
     }
 
+    private String heading() {
+        String title = text("title");
+        return client().directoryNotice()
+            .isEmpty() ? title + " · " + directory.size() : title;
+    }
+
     @Override
     protected void buildPanel() {
-        HologramMuiTheme
-            .header(panel(), () -> trim(text("title") + " · " + directory.size(), panelWidth - 124), panelWidth);
+        HologramMuiTheme.header(panel(), () -> trim(heading(), panelWidth - 124), panelWidth);
         panel().child(
             HologramMuiTheme
                 .button(() -> "剪切教程", panelWidth - 83, 8, 71, 20, () -> deferAction(() -> openTutorial(true)))
@@ -78,6 +83,10 @@ final class HologramCutStorageScreen extends HologramMuiScreen {
                     preview.select(id);
                 }
 
+                public String directoryNotice() {
+                    return client().directoryNotice();
+                }
+
                 public String notice() {
                     return previewNotice();
                 }
@@ -96,7 +105,8 @@ final class HologramCutStorageScreen extends HologramMuiScreen {
                 .name("cut_storage_undo"));
         panel().child(HologramMuiTheme.button(() -> text("sync"), 12 + (bw + gap) * 2, y, bw, 20, () -> {
             client().retryDirectory();
-            preview.retry();
+            if (!preview.state.selected()
+                .isEmpty()) preview.retry();
         })
             .name("cut_storage_sync"));
         panel().child(
@@ -177,6 +187,8 @@ final class HologramCutStorageScreen extends HologramMuiScreen {
     }
 
     private String previewNotice() {
+        if (!client().directoryNotice()
+            .isEmpty()) return client().directoryDetail();
         return preview.notice()
             .isEmpty() ? text("camera") : preview.notice();
     }

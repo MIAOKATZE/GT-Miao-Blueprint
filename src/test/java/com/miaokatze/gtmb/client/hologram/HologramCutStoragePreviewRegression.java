@@ -19,6 +19,7 @@ public final class HologramCutStoragePreviewRegression {
     private HologramCutStoragePreviewRegression() {}
 
     public static void run() {
+        directoryPresentation();
         HologramCutStoragePreviewState browser = new HologramCutStoragePreviewState();
         SimpleAssert.that(!browser.needsRequest(), "an empty directory never requests raw structures");
         browser.select("A");
@@ -185,6 +186,25 @@ public final class HologramCutStoragePreviewRegression {
             HologramCutClient.ClipBounds.read(safe) == null,
             "wrongly typed sequence cannot arm bounds-only placement");
         modelRequests(received, bounds, endpoint);
+    }
+
+    private static void directoryPresentation() {
+        for (String notice : new String[] { "syncing", "unavailable", "recovery_pending" }) {
+            SimpleAssert
+                .eq(notice, HologramCutStorageBrowserView.emptyRow(notice), "keep the directory status visible");
+            for (int cached : new int[] { 0, 1, 64 }) SimpleAssert.eq(
+                HologramCutStoragePreview.text("title"),
+                HologramCutStorageBrowserView.directoryTitle(notice, cached),
+                "an unavailable directory cannot advertise a cached count");
+        }
+        SimpleAssert.eq(
+            HologramCutStoragePreview.text("empty"),
+            HologramCutStorageBrowserView.emptyRow(""),
+            "only a synchronized empty directory gets the empty message");
+        SimpleAssert.eq(
+            HologramCutStoragePreview.format("count", 0),
+            HologramCutStorageBrowserView.directoryTitle("", 0),
+            "the normal count returns after a successful empty list");
     }
 
     private static void modelRequests(NBTTagCompound directory, HologramCutClient.ClipBounds first, UUID endpoint) {

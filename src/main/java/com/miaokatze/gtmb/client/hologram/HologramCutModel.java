@@ -83,7 +83,7 @@ final class HologramCutModel {
         return value > 0 && value <= HologramCutProtocol.MAX_SIDE;
     }
 
-    private static boolean canonicalId(String value) {
+    static boolean canonicalId(String value) {
         try {
             return value.length() == 36 && UUID.fromString(value)
                 .toString()

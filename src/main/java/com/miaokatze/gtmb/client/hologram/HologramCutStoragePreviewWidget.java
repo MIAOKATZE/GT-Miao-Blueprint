@@ -73,7 +73,13 @@ final class HologramCutStoragePreviewWidget extends Widget<HologramCutStoragePre
         if (renderer == null || (model == null && raw == null)) {
             String message = preview.notice();
             if (message.isEmpty()) message = HologramCutStoragePreview.text("choose");
-            mc.fontRenderer.drawSplitString(message, 7, 8, Math.max(20, getArea().w() - 14), 0xffddcfa8);
+            int width = Math.max(20, getArea().w() - 14);
+            int rows = Math.max(0, (getArea().h() - 12) / mc.fontRenderer.FONT_HEIGHT);
+            var lines = mc.fontRenderer.listFormattedStringToWidth(message, width);
+            for (int row = 0; row < Math.min(rows, lines.size()); row++) {
+                String line = row == rows - 1 && lines.size() > rows ? "…" : (String) lines.get(row);
+                mc.fontRenderer.drawString(line, 7, 8 + row * mc.fontRenderer.FONT_HEIGHT, 0xffddcfa8);
+            }
             return;
         }
         if (!OpenGlHelper.isFramebufferEnabled()) {

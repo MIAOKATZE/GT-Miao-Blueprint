@@ -3,15 +3,32 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.*;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.UUID;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.EntityClientPlayerMP;
+import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.network.NetHandlerPlayClient;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MovementInput;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.miaokatze.gtmb.api.CutTransforms.Transform;
+import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramAreaSelection;
+import com.miaokatze.gtmb.hologram.HologramCutProtocol;
+import com.miaokatze.gtmb.hologram.HologramNetwork;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -22,6 +39,7 @@ public final class HologramCutInputRegression {
     public static void run() {
         localBlueprintOwnsSelection();
         recoveryIsolation();
+        localSelectionDuringRecovery();
         selectedModeRouting();
         continuousAndNudge();
         HologramCutInput.Stage idle = HologramCutInput.Stage.IDLE;
@@ -274,8 +292,7 @@ public final class HologramCutInputRegression {
             requests.begin("verify", "list", requests.unresolvedWrite(), HologramCutRequests.WRITE_TIMEOUT_NS);
             for (HologramCutInput.Stage stage : HologramCutInput.Stage.values()) {
                 SimpleAssert.eq(
-                    stage == HologramCutInput.Stage.SELECTING ? HologramCutInput.Intent.MARK
-                        : HologramCutInput.Intent.STORAGE,
+                    HologramCutInput.Intent.STORAGE,
                     HologramCutInput.right(stage, true, false, false, true, true),
                     "an unresolved " + operation + " allows Ctrl-Shift storage browsing even from " + stage);
             }
@@ -295,13 +312,126 @@ public final class HologramCutInputRegression {
                 HologramCutInput.right(idle, true, true, false, true, false),
                 "confirmed recovery preserves optional Shift-Alt selection reset");
         }
-        for (HologramCutInput.Intent intent : new HologramCutInput.Intent[] { HologramCutInput.Intent.SELECT,
-            HologramCutInput.Intent.PREVIEW, HologramCutInput.Intent.UNDO, HologramCutInput.Intent.MARK,
+        for (HologramCutInput.Intent intent : new HologramCutInput.Intent[] { HologramCutInput.Intent.CONFIRM_SELECTION,
+            HologramCutInput.Intent.PREVIEW, HologramCutInput.Intent.UNDO, HologramCutInput.Intent.LOCK,
             HologramCutInput.Intent.CONFIRM })
             SimpleAssert.that(HologramCutInput.requiresCutReady(intent), "cut readiness is required for " + intent);
+        for (HologramCutInput.Intent intent : new HologramCutInput.Intent[] { HologramCutInput.Intent.SWITCHER,
+            HologramCutInput.Intent.SELECT, HologramCutInput.Intent.MARK, HologramCutInput.Intent.MORE })
+            SimpleAssert
+                .that(!HologramCutInput.requiresCutReady(intent), "local editing needs no directory: " + intent);
+    }
+
+    /** #154: exercise both real corner handlers and the explicit recovery control without a display or socket. */
+    private static void localSelectionDuringRecovery() {
+        Minecraft previous = Minecraft.getMinecraft();
+        HologramState previousState = HologramClient.state;
+        try {
+            var unsafe = (sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null);
+            var mc = (Minecraft) unsafe.allocateInstance(Minecraft.class);
+            mc.theWorld = (WorldClient) unsafe.allocateInstance(WorldClient.class);
+            mc.thePlayer = (EntityClientPlayerMP) unsafe.allocateInstance(EntityClientPlayerMP.class);
+            mc.thePlayer.inventory = new InventoryPlayer(mc.thePlayer);
+            mc.thePlayer.inventory.mainInventory[0] = new ItemStack(new ItemNekoHologramProjector());
+            mc.thePlayer.movementInput = new MovementInput();
+            set(mc.thePlayer, "boundingBox", AxisAlignedBB.getBoundingBox(0, 64, 0, 1, 66, 1));
+            set(mc.thePlayer, "sendQueue", unsafe.allocateInstance(NetHandlerPlayClient.class));
+            var channel = field(HologramNetwork.class, "channel");
+            Object socket = channel.get(null);
+            try {
+                channel.set(null, null);
+                set(Minecraft.class, null, "theMinecraft", mc);
+                HologramClient.state = null;
+                verifyLocalSelection(mc);
+            } finally {
+                channel.set(null, socket);
+                set(Minecraft.class, null, "theMinecraft", previous);
+                HologramClient.state = previousState;
+            }
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError("Cut selection and directory recovery", failure);
+        }
+    }
+
+    private static void verifyLocalSelection(Minecraft mc) throws ReflectiveOperationException {
+        var constructor = HologramCutClient.class.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        var cut = constructor.newInstance();
+        set(cut, "world", mc.theWorld);
+        set(cut, "connection", mc.getNetHandler());
+        set(cut, "actor", mc.thePlayer);
+        set(cut, "cutMode", true);
+        var requests = (HologramCutRequests) get(cut, "requests");
+        var receive = method(HologramCutClient.class, "receive", NBTTagCompound.class);
+        var left = method(HologramCutClient.class, "mark", boolean.class);
+        var right = method(HologramCutClient.class, "right", boolean.class, boolean.class);
+        String ticket = UUID.randomUUID()
+            .toString();
+        var pending = nbtString("code", "recovery_pending");
+        pending.setString("id", ticket);
+        pending.setString("requestId", "directory");
+        requests.begin("directory", "list", "", 0);
+        for (int phase = 0; phase < 3; phase++) {
+            if (phase == 1) cut.transportRejected(pending);
+            if (phase == 2) {
+                requests.begin("directory", "list", "", 1);
+                receive.invoke(cut, pending);
+                SimpleAssert
+                    .eq(HologramCutClient.text("recoveryPending"), cut.directoryNotice(), "pending is not empty");
+            }
+            method(HologramCutClient.class, "resetSelection").invoke(cut);
+            var selection = (HologramAreaSelection) get(cut, "selection");
+            var read = requests.current(true);
+            right.invoke(cut, true, false);
+            mc.objectMouseOver = new MovingObjectPosition(1, 64, 3, 1, Vec3.createVectorHelper(1, 64, 3));
+            left.invoke(cut, true);
+            mc.objectMouseOver = new MovingObjectPosition(2, 65, 4, 1, Vec3.createVectorHelper(2, 65, 4));
+            right.invoke(cut, false, false);
+            right.invoke(cut, true, false);
+            SimpleAssert.that(
+                Arrays.equals(new int[] { 1, 64, 3, 2, 65, 4 }, selection.points()),
+                "both local corners survive a blocked confirmation " + phase);
+            SimpleAssert.that(
+                cut.busy() && mc.currentScreen == null && requests.current(true) == read,
+                "neither marking nor confirming opens a screen or sends a request " + phase);
+        }
+        var chosen = cut.selectionSnapshot();
+        SimpleAssert.that(get(cut, "boundsCapability") == null, "a recovery lookup cannot authorize a fresh write");
+        cut.retryDirectory();
+        var retry = requests.current(true);
+        SimpleAssert
+            .that("list".equals(retry.action) && ticket.equals(retry.target), "explicit sync uses the offered id");
+        cut.retryDirectory();
+        SimpleAssert.that(requests.current(true) == retry, "a second click cannot duplicate a check");
+        pending.setString("requestId", retry.id);
+        pending.setString(
+            "id",
+            UUID.randomUUID()
+                .toString());
+        receive.invoke(cut, pending);
+        cut.retryDirectory();
+        retry = requests.current(true);
+        SimpleAssert.eq(ticket, retry.target, "a targeted failure cannot replace the passive offer");
+        var directory = nbtString("requestId", retry.id);
+        directory.setBoolean("success", true);
+        directory.setTag("entries", new NBTTagList());
+        HologramCutProtocol.writeBoundsProof(directory, UUID.randomUUID());
+        receive.invoke(cut, directory);
         SimpleAssert.that(
-            !HologramCutInput.requiresCutReady(HologramCutInput.Intent.SWITCHER),
-            "the local switcher never requires a successful cut-directory sync");
+            !cut.busy() && cut.directoryNotice()
+                .isEmpty()
+                && cut.entries()
+                    .isEmpty(),
+            "only an accepted list restores the verified empty state");
+        SimpleAssert.eq(chosen, cut.selectionSnapshot(), "recovery cannot resubmit or reset the current local edit");
+        cut.retryDirectory();
+        SimpleAssert.eq("", requests.current(true).target, "successful sync retires the lookup");
+        requests.begin("write", "paste", "", 0);
+        left.invoke(cut, true);
+        SimpleAssert.eq(chosen, cut.selectionSnapshot(), "an active write still owns world input");
+        SimpleAssert.that(cut.workspaceSwitchBusy(), "active writes still block switching");
+        requests.expire(HologramCutRequests.WRITE_TIMEOUT_NS);
+        SimpleAssert.that(!cut.workspaceSwitchBusy() && cut.busy(), "a timeout permits only the verification UI");
     }
 
     private static void selectedModeRouting() {
