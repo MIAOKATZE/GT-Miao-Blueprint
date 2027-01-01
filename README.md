@@ -28,9 +28,9 @@ English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY
 | **Source version** | [`v1.0.62`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.62) |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**, 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
-| **Environment** | Client and server |
+| **Installation** | Install GTMB and Core on both the client and the server. Use the regular `.jar` files from the release and skip the `-dev` and `-sources` files. |
 | **Required Dependencies** | **[MIAOKATZE Core 1.0.46+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
-| **Optional Integrations** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine), **BetterQuesting** (34 quests) |
+| **Optional Integrations** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (get the projector from the Neko Vending Machine), **BetterQuesting** (34 quests), **LittleTiles** (text and image blueprints) |
 
 ---
 
@@ -43,6 +43,8 @@ English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY
 </p>
 
 **GT-Miao-Blueprint (GTMB)** brings multiblock design, factory planning and survival construction into one hologram projector. Its previews compare a plan with the world block by block, from a single Electric Blast Furnace to an entire base.
+
+With the projector in hand, **right-click** in the air to open the workbench. To switch modes while idle, hold **Shift** and **right-click** in the air to cycle through the list. Release **Shift** to enter the selected mode.
 
 | Mode | Purpose |
 | --- | --- |
@@ -103,7 +105,7 @@ Component channels can inherit the main tier or use independent settings. On the
   <em>Heating coil options for the Electric Blast Furnace</em>
 </p>
 
-### In-world projection editing in event mode
+### Editing hatches on the projection
 
 In first person, clicking a position on a locked projection lets players replace or clear a hatch or bus. A compatible component held in hand can be applied directly to that position. In isometric view, the inventory and **36-slot hatch tray** support repeated replacements. Edits appear in the projection before construction changes the machine.
 
@@ -147,9 +149,11 @@ Filters group hatches and buses by function, including ME input, steam output an
 
 ## Materials and survival construction
 
-- **Material checks** compare your design against supplies in your inventory, backpacks and linked ME network. AE2 can craft missing items for multiple builds at once, skipping materials covered by a Miao Decoration Voucher.
-- **Survival construction** can clear conflicting blocks with your approval, then build automatically. If the projector cannot remove a block, it stops and marks the spot.
-- **AE Order Center** shows your blueprint orders alongside those of other players on the same ME network. Once crafting finishes, you can archive your order, reopen the design to check supplies or teleport back and restore the projection in place.
+- **Precheck** compares your design against stock in your inventory, backpacks and linked ME network without reserving materials or starting construction. You can order supplies for several copies at once through AE2. A selected Miao Decoration Voucher removes covered materials from the order.
+- **Survival construction** can clear conflicts before building. Check the drop destination and confirm **Remove and build**. If a block cannot be removed, the projector stops and marks the spot. **Stopping the job won't restore removed blocks. In Creative mode, removed blocks drop nothing.**
+- **AE Order Center** opens when you hold the projector and press **O**. View your orders and others on the same ME network. Once crafting finishes, the owner can archive the order or restore the design on the original client. If you locked the projection before ordering, you can teleport back to restore it in place. By default, this trip is free, even across dimensions.
+
+To disable order teleportation, set `B:allowTeleport=false` under `orders` in `config/gtmb/server-orders.cfg` and restart the server. You can still restore the projection in its original dimension.
 
 <p align="center">
   <a href="README/ui/order-center-zh.png"><img src="README/ui/order-center-zh.png" width="48%" alt="Crafting progress and material details in the AE Order Center"></a>
