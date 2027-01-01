@@ -39,6 +39,10 @@ public final class HologramMaterialReviewRegression {
     private HologramMaterialReviewRegression() {}
 
     public static void run() {
+        for (String invalid : new String[] { null, "", "0", "-1", "1.5", "2e2", " 3", "2147483648" })
+            SimpleAssert.eq(0, HologramProjectionReview.parseCopies(invalid), "invalid copies never become an order");
+        for (int count : new int[] { 1, 2, 64, 1024, Integer.MAX_VALUE })
+            SimpleAssert.eq(count, HologramProjectionReview.parseCopies(Integer.toString(count)), "exact copy count");
         try {
             HologramMaterialNamesRegression.run();
         } catch (Exception failure) {

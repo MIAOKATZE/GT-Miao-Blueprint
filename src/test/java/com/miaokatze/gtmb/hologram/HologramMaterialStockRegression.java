@@ -37,6 +37,7 @@ public final class HologramMaterialStockRegression {
     }
 
     static void run() throws Exception {
+        HologramProjectionQuoteRegression.run();
         for (int destination = 0; destination <= 2; destination++) {
             var settings = HologramMaterialStockWire.decode(7 | destination << 5);
             SimpleAssert.that(

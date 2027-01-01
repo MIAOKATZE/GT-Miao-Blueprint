@@ -95,6 +95,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private NBTTagCompound pendingNativeTargetSettings;
     private NBTTagCompound controllerOptionsFallback;
     private NBTTagCompound openingSiteChoices;
+    private boolean restoredSiteVoucher;
     private boolean rememberControllerOptions;
     private HologramState suspendedLocalBlueprint;
     private ItemStack carriedControllerStack;
@@ -1912,6 +1913,23 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     NBTTagCompound isoSiteSettings() {
         return nativeTargetSettings == null ? null : (NBTTagCompound) nativeTargetSettings.copy();
+    }
+
+    HologramIsoDeclaration orderDeclaration() {
+        return carriedControllerMode() && nativeTargetSettings != null
+            ? new HologramIsoDeclaration(carriedControllerStack, nativeTargetSettings)
+            : null;
+    }
+
+    void restoreOrderChoices(NBTTagCompound choices, boolean voucher) {
+        openingSiteChoices = (NBTTagCompound) choices.copy();
+        restoredSiteVoucher = voucher;
+    }
+
+    boolean takeRestoredSiteVoucher() {
+        boolean requested = restoredSiteVoucher;
+        restoredSiteVoucher = false;
+        return requested;
     }
 
     private void refreshLocalController(NBTTagCompound request, boolean reapplyPreset, boolean siteEdit) {

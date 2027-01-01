@@ -624,6 +624,10 @@ final class HologramSnapshots {
     }
 
     static void sendMaterialQuote(HologramSession s, long requestSequence) {
+        sendMaterialQuote(s, requestSequence, null);
+    }
+
+    static void sendMaterialQuote(HologramSession s, long requestSequence, NBTTagCompound submission) {
         NBTTagCompound state = new NBTTagCompound();
         state.setBoolean("materialQuoteOnly", true);
         state.setString("session", s.id);
@@ -636,6 +640,7 @@ final class HologramSnapshots {
         state.setInteger("missing", s.planMissing);
         state.setString("blueprintResourceMissing", s.blueprintResourceMissing);
         HologramMaterialWorkflow.writeState(s, state);
+        if (submission != null) state.setTag("materialOrder", submission);
         NBTTagCompound envelope = new NBTTagCompound();
         envelope.setBoolean("progressOnly", true);
         envelope.setTag("progress", state);

@@ -320,7 +320,8 @@ final class HologramResourceTask {
             activeIndex = cursor++;
             HologramCapture.Cell cell = s.capture.cells.get(activeIndex);
             if (HologramSessionPolicy.ignoredPlacementAir(s, cell, activeIndex)) return;
-            if (!HologramSessionPolicy.inScope(s, cell, activeIndex) || !"pending".equals(cell.status)) return;
+            if (!HologramSessionPolicy.inScope(s, cell, activeIndex)
+                || !HologramPlanPolicy.needsMaterials(s, cell, activeIndex)) return;
             active = cell;
             costs = new HashMap<>();
             assets = classifier.resources(s, cell, activeIndex).items.iterator();
@@ -348,7 +349,7 @@ final class HologramResourceTask {
     private void resourceCell(int i) throws IOException {
         HologramCapture.Cell c = s.capture.cells.get(i);
         if (HologramSessionPolicy.ignoredPlacementAir(s, c, i)) return;
-        if (!HologramSessionPolicy.inScope(s, c, i) || !"pending".equals(c.status)) return;
+        if (!HologramSessionPolicy.inScope(s, c, i) || !HologramPlanPolicy.needsMaterials(s, c, i)) return;
         ItemStack target = HologramCellPolicy.targetFor(s, c, i);
         if (nativeItems != null && (target == null || !c.tileNbt.isEmpty()
             || !c.itemNbt.isEmpty()

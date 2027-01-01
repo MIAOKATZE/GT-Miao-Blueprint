@@ -20,6 +20,7 @@ import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 import gregtech.api.threads.RunnableMachineUpdate;
+import io.netty.buffer.Unpooled;
 
 /** Common queue contracts: request ownership, cancellation, controller ordering and terminal native updates. */
 public final class HologramConstructionJobsRegression {
@@ -90,6 +91,7 @@ public final class HologramConstructionJobsRegression {
                     try {
                         finalizedSelection(unsafe);
                         paidCancellation(unsafe);
+                        for (var scenario : ConflictCase.values()) reviewConflict(unsafe, scenario);
                     } catch (IOException | ReflectiveOperationException failure) {
                         throw new AssertionError("finalized selection fixture", failure);
                     }
@@ -746,6 +748,215 @@ public final class HologramConstructionJobsRegression {
         }
     }
 
+    private enum ConflictCase {
+        COMPLETE,
+        CANCEL,
+        SWITCHED_TOOL,
+        CHANGED,
+        BEDROCK,
+        REFUSED,
+        AE_OFFLINE,
+        SHORT,
+        REOCCUPIED
+    }
+
+    private static void answerConflict(net.minecraft.entity.player.EntityPlayerMP player,
+        HologramConflictWire.Notice review, int destination) {
+        var data = Unpooled.buffer();
+        try {
+            var answer = new HologramConflictWire.Answer();
+            answer.request = review.request();
+            answer.nonce = review.nonce();
+            answer.destination = destination;
+            answer.toBytes(data);
+            var reply = new HologramConflictWire.Answer();
+            reply.fromBytes(data);
+            HologramConflictWire.answer(player, reply.request, reply.nonce, reply.destination);
+        } finally {
+            data.release();
+        }
+    }
+
+    /** Sparse saved targets use the real editor adapter, native harvest and placement settlement. */
+    private static void reviewConflict(sun.misc.Unsafe unsafe, ConflictCase scenario)
+        throws ReflectiveOperationException {
+        int available = scenario == ConflictCase.SHORT ? 3 : 4;
+        var fixture = new HologramNativeSavedWorldRegression.Fixture(unsafe, available);
+        var world = fixture.world;
+        var player = fixture.player;
+        var previous = HologramConflictWire.sender;
+        var notices = new ArrayList<HologramConflictWire.Notice>();
+        try {
+            fixture.login();
+            HologramConflictWire.sender = (owner, notice) -> {
+                SimpleAssert.that(owner == player, "conflict notice belongs to the original actor");
+                var data = Unpooled.buffer();
+                try {
+                    new HologramConflictWire.Prompt(notice).toBytes(data);
+                    var received = new HologramConflictWire.Prompt();
+                    received.fromBytes(data);
+                    SimpleAssert.eq(notice, received.notice, "conflict details survive transport");
+                    notices.add(received.notice);
+                } finally {
+                    data.release();
+                }
+            };
+            var s = new HologramSession(player, 0, 64, 0, false, 1);
+            s.virtual = s.virtualPlacement = s.virtualLocked = true;
+            s.virtualPreset = new HologramPresets.Preset();
+            s.virtualPreset.schema = 2;
+            s.capture = new HologramCapture(null, new ItemStack(net.minecraft.init.Items.feather));
+            // Ascending source order must not cause the lower conflict to be harvested first.
+            for (int x : new int[] { 5, 4, 3, 2, 1 }) {
+                var cell = new HologramCapture.Cell(null, x, 67 - x, 0);
+                cell.block = Blocks.stone;
+                cell.userPosition = true;
+                cell.blueprintBlock = cell.blueprintItem = "minecraft:stone";
+                s.work.add(s.capture.cells.size());
+                s.capture.cells.add(cell);
+                s.planTargets.add(new ItemStack(Blocks.stone));
+            }
+            var upper = new ClearingBlock() {
+
+                @Override
+                public void harvestBlock(net.minecraft.world.World level,
+                    net.minecraft.entity.player.EntityPlayer actor, int x, int y, int z, int metadata) {
+                    var drop = new net.minecraft.entity.item.EntityItem(
+                        level,
+                        x + .5,
+                        y + .5,
+                        z + .5,
+                        new ItemStack(net.minecraft.init.Items.emerald, 2));
+                    HologramDemolition.DROPS
+                        .spawned(new net.minecraftforge.event.entity.EntityJoinWorldEvent(drop, level) {
+
+                            @Override
+                            public boolean isCancelable() {
+                                return true;
+                            }
+                        });
+                    SimpleAssert.that(drop.isDead, "a captured native drop cannot remain in the world");
+                }
+            };
+            var middle = new ClearingBlock() {
+
+                @Override
+                public boolean removedByPlayer(net.minecraft.world.World level,
+                    net.minecraft.entity.player.EntityPlayer actor, int x, int y, int z, boolean harvest) {
+                    return scenario != ConflictCase.REFUSED && super.removedByPlayer(level, actor, x, y, z, harvest);
+                }
+            };
+            Block lower = scenario == ConflictCase.BEDROCK ? Blocks.bedrock : new ClearingBlock();
+            world.seed(1, 66, 0, upper, 0);
+            world.seed(2, 65, 0, middle, 0);
+            world.seed(3, 64, 0, lower, 0);
+            world.seed(4, 63, 0, Blocks.stone, 0);
+            world.seed(2, 64, 0, Blocks.dirt, 0);
+            var blocked = s.capture.cells.get(2);
+            blocked.status = "blocked";
+            SimpleAssert.that(
+                HologramPlanPolicy.needsMaterials(s, blocked, 2),
+                "the occupied saved target is charged in the pre-placement quote");
+            HologramPlacementJobs.begin(s, new net.minecraft.nbt.NBTTagCompound());
+            var job = HologramConstructionJobs.find(player);
+            SimpleAssert.that(job != null, "conflict-aware captured source admitted " + s.status);
+            world.arm();
+            for (int i = 0; i < 8 && notices.isEmpty() && !job.terminal; i++) job.step(Long.MAX_VALUE);
+            SimpleAssert.eq(1, notices.size(), "one conflict review " + scenario + " " + job.reason);
+            var review = notices.get(0);
+            SimpleAssert.that(
+                review.reason()
+                    .isEmpty()
+                    && review.request()
+                        .equals(job.request)
+                    && review.total() == 3
+                    && review.removed() == 0,
+                "only actual obstructions are selected, excluding matching and air cells");
+            HologramConflictWire.answer(player, job.request, UUID.randomUUID(), 0);
+            HologramConflictWire.answer(player, UUID.randomUUID(), review.nonce(), 0);
+            job.step(Long.MAX_VALUE);
+            SimpleAssert.that(
+                !job.terminal && notices.size() == 1
+                    && world.writes()
+                        .isEmpty()
+                    && job.prepaid == null
+                    && player.inventory.mainInventory[1].stackSize == available,
+                "an unrelated answer cannot authorize demolition or reserve supplies");
+            if (scenario == ConflictCase.CHANGED) world.setBlockMetadataWithNotify(3, 64, 0, 1, 3);
+            if (scenario == ConflictCase.REOCCUPIED)
+                world.afterNextBlockWrite = () -> world.setBlock(5, 62, 0, Blocks.dirt, 0, 3);
+            boolean cancel = scenario == ConflictCase.CANCEL;
+            if (scenario == ConflictCase.SWITCHED_TOOL) player.inventory.currentItem = 1;
+            answerConflict(player, review, cancel ? -1 : scenario == ConflictCase.AE_OFFLINE ? 1 : 0);
+            answerConflict(player, review, cancel ? 0 : -1);
+            for (int i = 0; i < 16 && !job.published(); i++) job.step(Long.MAX_VALUE);
+            SimpleAssert.that(
+                job.published() && !HologramPrepaidJournal.pending(player)
+                    && !HologramConstructionJournal.pending(player),
+                "one answer settles once without orphaning a receipt " + scenario + " " + job.reason);
+            SimpleAssert.that(
+                world.getBlock(2, 64, 0) == Blocks.dirt && !world.writes()
+                    .contains("2,64,0")
+                    && !world.writes()
+                        .contains("4,63,0"),
+                "matching and unselected cells remain intact " + scenario);
+            int stock = s.materialContext.count(new ItemStack(Blocks.stone), 64);
+            SimpleAssert.eq(
+                world.getBlock(1, 66, 0) == upper ? 0 : 2,
+                s.materialContext.count(new ItemStack(net.minecraft.init.Items.emerald), 64),
+                "committed drops survive both successful placement and interrupted demolition exactly once");
+            if (scenario == ConflictCase.COMPLETE) {
+                SimpleAssert.that(
+                    job.end == HologramConstructionJobs.End.COMPLETE && job.completed == 4
+                        && job.satisfied == 1
+                        && notices.size() == 1
+                        && stock == 0,
+                    "all conflicts settle before one build using only the four missing shells " + job.reason);
+                SimpleAssert.eq(
+                    java.util.Arrays.asList("1,66,0", "2,65,0", "3,64,0"),
+                    world.writes()
+                        .subList(0, 3),
+                    "all removals precede placement in descending height");
+                for (int x = 1; x <= 5; x++)
+                    SimpleAssert.eq(Blocks.stone, world.getBlock(x, 67 - x, 0), "automatic placement " + x);
+                return;
+            }
+            SimpleAssert.that(
+                job.end != HologramConstructionJobs.End.COMPLETE && job.completed == 0 && stock == available,
+                "a stopped demolition never starts placing or keeps supplies " + scenario);
+            if (!cancel) SimpleAssert.that(
+                notices.size() == 2 && !notices.get(1)
+                    .reason()
+                    .isEmpty(),
+                "a failed removal reports the obstruction once " + scenario);
+            if (scenario == ConflictCase.REFUSED) {
+                var refusal = notices.get(1);
+                SimpleAssert.that(
+                    refusal.removed() == 1 && refusal.x() == 2
+                        && refusal.y() == 65
+                        && refusal.z() == 0
+                        && world.isAirBlock(1, 66, 0)
+                        && world.getBlock(2, 65, 0) == middle
+                        && world.getBlock(3, 64, 0) == lower,
+                    "native refusal stops before touching any later member and reports the actual removal");
+            } else if (scenario == ConflictCase.REOCCUPIED) {
+                SimpleAssert.eq(Blocks.dirt, world.getBlock(5, 62, 0), "new obstacles never inherit earlier consent");
+            } else {
+                SimpleAssert.that(
+                    world.writes()
+                        .isEmpty() && world.getBlock(1, 66, 0) == upper
+                        && world.getBlock(2, 65, 0) == middle
+                        && world.getBlock(3, 64, 0) == lower,
+                    "preflight fails before the first harvest " + scenario);
+            }
+        } finally {
+            var live = HologramConstructionJobs.find(player);
+            if (live != null) HologramConstructionJobs.cancel(player, live.request);
+            HologramConflictWire.sender = previous;
+            fixture.close();
+        }
+    }
+
     private static void admissionClose(sun.misc.Unsafe unsafe) {
         try {
             var world = HologramPlacementFixtureWorld.create(unsafe);
@@ -1367,7 +1578,7 @@ public final class HologramConstructionJobsRegression {
     }
 
     /** A native fixture block without loot/food/chunk services; harvest ordering/drop capture has its own tests. */
-    private static final class ClearingBlock extends net.minecraft.block.Block {
+    static class ClearingBlock extends net.minecraft.block.Block {
 
         ClearingBlock() {
             super(net.minecraft.block.material.Material.rock);

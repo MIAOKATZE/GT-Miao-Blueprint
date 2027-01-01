@@ -277,6 +277,78 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
         assertFalse(HologramMaterialStockWire.valid(tooManyItems));
     }
 
+    @Property(tries = 126)
+    void projectionOrdersAreBoundToTheCheckedBill(@ForAll boolean locked, @ForAll boolean voucher,
+        @ForAll @IntRange(min = 1) int copies) {
+        String tool = UUID.randomUUID()
+            .toString();
+        String sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        NBTTagCompound request = buildEnvelope(1, tool, 0, 0, 7, "stock", 0);
+        var p = new NBTTagCompound();
+        request.setTag("projection", p);
+        p.setString(
+            "source",
+            UUID.randomUUID()
+                .toString());
+        p.setString("sha", sha);
+        p.setIntArray("anchor", locked ? new int[] { 2, 3, 4 } : new int[0]);
+        p.setIntArray("pose", new int[] { 1, 0 });
+        p.setIntArray("bindings", new int[0]);
+        p.setBoolean("voucher", voucher);
+        p.setBoolean("preview", true);
+        p.setInteger("copies", copies);
+        assertTrue(HologramMaterialStockWire.valid(request));
+        p.setInteger("copies", 0);
+        assertFalse(HologramMaterialStockWire.valid(request));
+        p.setInteger("copies", copies);
+        p.setBoolean("preview", false);
+        assertEquals(locked && copies == 1, HologramMaterialStockWire.valid(request));
+        p.setInteger("copies", 1);
+        assertEquals(locked, HologramMaterialStockWire.valid(request));
+        p.setBoolean("preview", true);
+        p.setInteger("copies", copies);
+        request.setString("operation", "order");
+        assertFalse(HologramMaterialStockWire.valid(request));
+        var snapshot = new NBTTagCompound();
+        snapshot.setString(
+            "id",
+            UUID.randomUUID()
+                .toString());
+        snapshot.setString("kind", "structure");
+        snapshot.setString("name", "controller");
+        snapshot.setTag("icon", new NBTTagCompound());
+        snapshot.setString("sha", sha);
+        snapshot.setInteger("x", locked ? 2 : 0);
+        snapshot.setInteger("y", locked ? 3 : 0);
+        snapshot.setInteger("z", locked ? 4 : 0);
+        snapshot.setBoolean("locked", locked);
+        snapshot.setBoolean("voucher", voucher);
+        snapshot.setBoolean("previewOnly", true);
+        snapshot.setInteger("previewCopies", copies);
+        request.setTag("snapshot", snapshot);
+        assertTrue(HologramMaterialStockWire.valid(request));
+        for (String flag : new String[] { "locked", "voucher", "previewOnly" }) {
+            snapshot.setBoolean(flag, !snapshot.getBoolean(flag));
+            assertFalse(HologramMaterialStockWire.valid(request));
+            snapshot.setBoolean(flag, !snapshot.getBoolean(flag));
+        }
+        snapshot.setInteger("previewCopies", copies == 1 ? 2 : 1);
+        assertFalse(HologramMaterialStockWire.valid(request));
+        snapshot.setInteger("previewCopies", copies);
+        assertTrue(HologramMaterialStockWire.valid(request));
+        var other = (NBTTagCompound) request.copy();
+        other.getCompoundTag("projection")
+            .setIntArray("pose", new int[] { 2 });
+        assertFalse(HologramMaterialStockWire.valid(other));
+        other = (NBTTagCompound) request.copy();
+        other.removeTag("projection");
+        assertFalse(HologramMaterialStockWire.valid(other));
+        var forged = new NBTTagList();
+        forged.appendTag(new NBTTagCompound());
+        request.setTag("items", forged);
+        assertFalse(HologramMaterialStockWire.valid(request));
+    }
+
     private static NBTTagCompound buildEnvelope(long id, String tool, int slot, int dimension, int sources,
         String operation, int itemCount) {
         NBTTagCompound tag = new NBTTagCompound();

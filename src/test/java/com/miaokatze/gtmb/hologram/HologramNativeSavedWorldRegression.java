@@ -102,7 +102,7 @@ public final class HologramNativeSavedWorldRegression {
             for (String mode : new String[] { "complete", "permission", "cancel", "changed", "changedBeforeAdmission",
                 "changedWhilePreparing", "changedAfterAdmission", "cancelPreparing", "sourceChanged", "creative",
                 "creativeRevoked", "creativeWithoutEdit", "distant", "distantCancel", "unloaded", "dimensionChanged",
-                "shortage" }) {
+                "shortage", "conflict", "conflictStale" }) {
                 Path root = Files.createTempDirectory("gtmb-native-local-placement-");
                 String logical = "local_12345678-1234-1234-1234-123456789012";
                 try (Fixture f = new Fixture(unsafe, "shortage".equals(mode) ? 1 : 5)) {
@@ -220,6 +220,29 @@ public final class HologramNativeSavedWorldRegression {
         var voucher = new com.miaokatze.gtmb.common.items.hologram.ItemDecorationVoucher();
         com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher = voucher;
         try {
+            var bill = new HologramNativeMaterialDelta.Builder();
+            var wool = new ItemStack(Blocks.wool, 1, 14);
+            var stone = new ItemStack(Blocks.stone);
+            bill.change(false, Blocks.air, null, -1, "minecraft:wool", Blocks.wool, wool, 2, 1);
+            bill.change(false, Blocks.stone, stone, -1, "minecraft:wool", Blocks.wool, wool, 2, 2);
+            bill.change(false, Blocks.wool, wool, 3, "minecraft:wool", Blocks.wool, wool, 2, 4);
+            bill.change(false, Blocks.wool, wool, 2, "minecraft:air", null, null, -1, 8);
+            var build = bill.seal()
+                .forOperation(HologramStockNativeWire.Operation.BUILD);
+            require(
+                build.exchanges() == 3 && build.conflicts() == 14
+                    && build.rows()
+                        .size() == 1
+                    && build.rows()
+                        .get(0)
+                        .required() == 3
+                    && build.rows()
+                        .get(0)
+                        .waivable() == 3
+                    && build.rows()
+                        .get(0)
+                        .recovered() == 0,
+                "voucher covers missing and occupied shells only, without charging turns or required air");
             for (String mode : new String[] { "paid", "already", "refused", "missing" }) {
                 Path root = Files.createTempDirectory("gtmb-real-voucher-");
                 String logical = "local_12345678-1234-1234-1234-123456789012";
@@ -381,6 +404,8 @@ public final class HologramNativeSavedWorldRegression {
             .getTagCompound()
             .setString(HologramSessionKeys.TOOL_ID, id);
         f.world.seed(8, 64, 7, Blocks.stone, 0);
+        if (mode.startsWith("conflict"))
+            f.world.seed(8, 65, 10, new HologramConstructionJobsRegression.ClearingBlock(), 0);
         f.world.arm();
         f.login();
         boolean creative = mode.startsWith("creative");
@@ -524,10 +549,61 @@ public final class HologramNativeSavedWorldRegression {
                 return false;
             }
         });
+        var previousSender = HologramConflictWire.sender;
         try {
+            if (mode.startsWith("conflict")) {
+                var prompts = new java.util.ArrayList<HologramConflictWire.Notice>();
+                HologramConflictWire.sender = (owner, notice) -> prompts.add(notice);
+                HologramNativeLocalConstruction.tick(Long.MAX_VALUE);
+                require(
+                    prompts.size() == 1 && f.stock() == initialStock
+                        && f.world.writes()
+                            .isEmpty(),
+                    "saved placement waits for the conflict decision without charging or writing");
+                var review = prompts.get(0);
+                require(
+                    review.total() == 1 && review.x() == 8 && review.y() == 65 && review.z() == 10,
+                    "saved conflict preview uses rotated world coordinates");
+                if ("conflict".equals(mode)) {
+                    var job = HologramConstructionJobs.find(f.player);
+                    var budget = job.session.pendingAssetBudget;
+                    // Model the same protected asset on each row, including the already installed first cell.
+                    var key = HologramValues.stackKey(new ItemStack(Blocks.wool));
+                    while (!job.source.exhausted()) {
+                        var cell = job.source.next(Long.MAX_VALUE);
+                        if (cell != null) cell.prepared.assets.put(key, 1L);
+                    }
+                    job.source.rewindBuildTargets();
+                    budget.put(key, 3L);
+                    f.world.afterNextBlockWrite = () -> {
+                        require(
+                            budget.getOrDefault(key, 0L) == 2L,
+                            "the matching cell is excluded from protected assets before demolition");
+                        f.world.afterNextBlockWrite = () -> require(
+                            budget.getOrDefault(key, 0L) == 2L,
+                            "retiring an installed cell does not release a paid cell's assets");
+                    };
+                }
+                if ("conflictStale".equals(mode)) nativeLocalSource(root, logical, 4, original);
+                HologramConflictWire.answer(f.player, review.request(), review.nonce(), 0);
+                if ("conflictStale".equals(mode)) {
+                    HologramNativeLocalConstruction.tick(Long.MAX_VALUE);
+                    require(
+                        attempt.result().phase == HologramNativeLocalConstruction.Phase.FAILED && prompts.size() == 2
+                            && "changed".equals(
+                                prompts.get(1)
+                                    .reason())
+                            && f.stock() == initialStock
+                            && f.world.writes()
+                                .isEmpty(),
+                        "a new revision during confirmation invalidates demolition before any effects");
+                    return;
+                }
+            }
             HologramNativeLocalConstruction.tick(Long.MAX_VALUE); // Exact same service called from the normal world
                                                                   // tick.
         } finally {
+            HologramConflictWire.sender = previousSender;
             if (stopWrite || changePinnedSource || moveDistant) unsafe.putObjectVolatile(base, offset, prior);
         }
         var done = attempt.result();

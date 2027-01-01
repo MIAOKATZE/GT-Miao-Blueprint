@@ -121,7 +121,7 @@ public final class HologramBlueprintResources {
             }
         }
 
-        private void addFluid(FluidCost cost) throws IOException {
+        void addFluid(FluidCost cost) throws IOException {
             if (cost.amount <= 0) return;
             ExactKey key = new ExactKey(null, cost.stack);
             FluidCost existing = fluids.get(key);
@@ -135,7 +135,7 @@ public final class HologramBlueprintResources {
             }
         }
 
-        private void addEssentia(HologramEssentia.Cost cost) throws IOException {
+        void addEssentia(HologramEssentia.Cost cost) throws IOException {
             if (cost.amount <= 0) return;
             HologramEssentia.Cost existing = essentia.get(cost.aspect);
             if (existing == null) {

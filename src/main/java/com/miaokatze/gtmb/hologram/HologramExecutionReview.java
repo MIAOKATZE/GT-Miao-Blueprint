@@ -73,7 +73,6 @@ final class HologramExecutionReview {
                 || revisionRequired
                     && (!request.hasKey("planRevision", 4) || request.getLong("planRevision") != s.planRevision))
                 throw new IOException("施工审核已变化，请重新核对后确认");
-            if (HologramAeCraftingOrders.active(s.player)) throw new IOException("请等待 AE 缺料订单处理完成");
             switch (decision) {
                 case CONFIGURE_DEVICE_STATE -> {
                     s.placementNbtKeys = request.hasKey("all", 1)
@@ -227,7 +226,7 @@ final class HologramExecutionReview {
                     return false;
                 }
                 String status = s.planStatus.get(index);
-                if (!creative) {
+                if (!creative && HologramConflictWire.sender == null) {
                     String current = classifier.classify(
                         s,
                         cell,
@@ -241,6 +240,11 @@ final class HologramExecutionReview {
                 if ("unsupported".equals(status) && !cell.resourceError.isEmpty())
                     throw new IOException("施工设备状态无法安全解析：" + cell.resourceError);
                 switch (status) {
+                    case "blocked" -> {
+                        if (s.mode == 0 && HologramConflictWire.sender != null
+                            && HologramSessionPolicy.inScope(s, cell, index)) work.stage(index, cell.x, cell.y, cell.z);
+                        else protectedCells++;
+                    }
                     case "pending" -> {
                         work.stage(index, cell.x, cell.y, cell.z);
                     }

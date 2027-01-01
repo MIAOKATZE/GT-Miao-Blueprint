@@ -473,7 +473,7 @@ class BlueprintMaterialQuotePropertyTest {
         HologramNativeMaterialDelta delta = builder.seal();
 
         HologramNativeMaterialDelta.Summary build = delta.forOperation(Operation.BUILD);
-        assertEquals(expectedMissing, build.exchanges());
+        assertEquals(expectedMissing + expectedOccupied, build.exchanges());
         assertEquals(0, build.turns());
         assertEquals(expectedUnchanged, build.unchanged());
         assertEquals(0, build.removals());
@@ -483,7 +483,7 @@ class BlueprintMaterialQuotePropertyTest {
             assertEquals(0L, row.recovered());
             buildReq += row.required();
         }
-        assertEquals(expectedMissing, buildReq);
+        assertEquals(expectedMissing + expectedOccupied, buildReq);
 
         HologramNativeMaterialDelta.Summary replace = delta.forOperation(Operation.REPLACE);
         assertEquals(expectedMissing + expectedOccupied, replace.exchanges());

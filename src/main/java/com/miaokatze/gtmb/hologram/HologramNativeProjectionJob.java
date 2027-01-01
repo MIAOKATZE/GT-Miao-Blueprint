@@ -639,6 +639,15 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     }
 
     @Override
+    public boolean rewindBuildTargets() {
+        if (operation() != Operation.BUILD) return false;
+        targetCursor = execution.topology()
+            .cursor()::next;
+        targetOrdinal = targetCursor.getAsInt();
+        return true;
+    }
+
+    @Override
     public HologramPrepaidMaterials.Demand prepaidDemand() {
         return creative ? null : prepaidDemand;
     }

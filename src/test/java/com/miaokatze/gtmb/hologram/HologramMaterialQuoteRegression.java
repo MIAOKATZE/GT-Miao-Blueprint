@@ -7,6 +7,8 @@ import static com.miaokatze.gtmb.hologram.TestSupport.require;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -17,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -28,14 +31,9 @@ import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
-import appeng.api.config.Actionable;
-import appeng.api.networking.crafting.ICraftingLink;
-import appeng.api.networking.security.PlayerSource;
-import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEItemStack;
-import appeng.api.storage.data.IAEStack;
 
-/** Wire identity, stock allocation and requester delivery boundaries; native network acceptance is separate. */
+/** Wire identity, stock allocation and native order callbacks. Network acceptance requires an actual AE grid. */
 final class HologramMaterialQuoteRegression {
 
     private HologramMaterialQuoteRegression() {}
@@ -58,8 +56,8 @@ final class HologramMaterialQuoteRegression {
             boundedObservationGrowth();
             preparedQuotesUseObservedBudgetsAndFenceTheNextBlueprint();
             nativeCalculationCallbackOwnsTheCurrentRequest();
-            craftingDeliveryCannotFeedItsOwnUnfinishedCpu();
-            craftingDeliveryFailurePreservesRealReceipts();
+            nativeOrderReceiptsSurviveReload();
+            recoverLegacyOutputsExactlyOnce();
             creativeVoucherSelectionAndCommittedPlacement();
         } catch (Exception failure) {
             throw new AssertionError("Material quote regression", failure);
@@ -202,14 +200,23 @@ final class HologramMaterialQuoteRegression {
         throw new AssertionError("Wool material row absent");
     }
 
-    private static void nativeCalculationCallbackOwnsTheCurrentRequest() throws Exception {
-        var player = materialPlayer();
-        var order = new HologramAeCraftingOrders.Order(
-            player,
-            null,
-            null,
-            new NBTTagCompound(),
-            Collections.emptyList());
+    private static NBTTagCompound orderRecord(UUID owner, UUID id) {
+        var quote = new NBTTagList();
+        quote.appendTag(HologramMaterialQuote.itemRow(machine(9, 73), 5_000_000_000L, 12));
+        quote.appendTag(HologramMaterialQuote.itemRow(machine(9, 74), 12, 5));
+        quote.appendTag(HologramMaterialQuote.itemRow(machine(9, 73), 268, 0));
+        quote.appendTag(HologramMaterialQuote.itemRow(machine(9, 75), 12, 12));
+        var record = new NBTTagCompound();
+        record.setString("owner", owner.toString());
+        record.setString("orderId", id.toString());
+        record.setTag("rows", HologramAeOrderRows.requests(quote));
+        HologramAeOrderRows.summarize(record);
+        return record;
+    }
+
+    private static void nativeCalculationCallbackOwnsTheCurrentRequest() {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var order = new HologramAeCraftingOrders.Order(owner, id, orderRecord(owner, id), null);
         var job = (appeng.api.networking.crafting.ICraftingJob) java.lang.reflect.Proxy.newProxyInstance(
             HologramMaterialQuoteRegression.class.getClassLoader(),
             new Class<?>[] { appeng.api.networking.crafting.ICraftingJob.class },
@@ -227,13 +234,8 @@ final class HologramMaterialQuoteRegression {
             "world-synchronized native callback supplies the exact job");
         order.calculationComplete(1, null);
         require(order.job == job, "duplicate callback cannot replace an accepted native result");
-        var cancelled = new HologramAeCraftingOrders.Order(
-            player,
-            null,
-            null,
-            new NBTTagCompound(),
-            Collections.emptyList());
-        cancelled.active = false;
+        var cancelled = new HologramAeCraftingOrders.Order(owner, id, orderRecord(owner, id), null);
+        cancelled.detach();
         cancelled.calculationComplete(0, job);
         require(
             cancelled.job == null && !cancelled.calculationFinished,
@@ -351,240 +353,117 @@ final class HologramMaterialQuoteRegression {
             });
     }
 
-    private static void craftingDeliveryCannotFeedItsOwnUnfinishedCpu() throws Exception {
-        CraftingDeliveryFixture oldSequence = new CraftingDeliveryFixture(64);
-        oldSequence.produce(32);
-        // Reproduce the removed flush-before-native-done sequence against the same production receipt code.
-        oldSequence.flush();
+    /** AE saves listeners independently of GTMB's record. Exercise both round trips and both callback orders. */
+    private static void nativeOrderReceiptsSurviveReload() throws Exception {
+        UUID owner = UUID.randomUUID(), id = UUID.randomUUID();
+        var record = orderRecord(owner, id);
+        var rows = record.getTagList("rows", 10);
+        var first = rows.getCompoundTagAt(0);
+        var second = rows.getCompoundTagAt(1);
         require(
-            oldSequence.reentries == 1 && oldSequence.order.received == 64
-                && oldSequence.order.pendingDelivery() == 0
-                && oldSequence.stored == 0
-                && oldSequence.poll()
-                && oldSequence.order.done == 64,
-            "the native-like boundary reproduces the old false completion by recycling the same physical 32 outputs");
-        CraftingDeliveryFixture fixture = new CraftingDeliveryFixture(64);
-        require(
-            fixture.order.injectCraftedItems(fixture.link, fixture.output(32), Actionable.SIMULATE) == null
-                && fixture.order.received == 0
-                && fixture.order.pendingDelivery() == 0,
-            "native simulation advertises capacity without acknowledging or persisting any real output");
-        fixture.produce(32);
-        for (int poll = 0; poll < 4; poll++) require(!fixture.poll(), "partial native production cannot finish a row");
-        require(
-            fixture.insertions == 0 && fixture.reentries == 0
-                && fixture.stored == 0
-                && fixture.order.received == 32
-                && fixture.order.pendingDelivery() == 32
-                && fixture.order.index == 0,
-            "unfinished native output stays in the real persistent ledger instead of feeding the same CPU again");
-        fixture.produce(32);
-        fixture.completeNative();
-        require(fixture.poll(), "native done plus the full real output permits normal storage delivery");
-        require(
-            fixture.insertions == 1 && fixture.reentries == 0
-                && fixture.stored == 64
-                && fixture.order.done == 64
-                && fixture.order.index == 1
-                && fixture.order.pendingDelivery() == 0,
-            "one physical set of 64 outputs reaches storage exactly once before the row is credited");
-
-        CraftingDeliveryFixture partial = new CraftingDeliveryFixture(64);
-        partial.produce(64);
-        partial.completeNative();
-        partial.storageLimit = 48;
-        require(
-            !partial.poll() && partial.stored == 48
-                && partial.order.pendingDelivery() == 16
-                && "delivering".equals(partial.order.state)
-                && partial.order.done == 0,
-            "native storage remainders retain only the unpaid 16 and cannot prematurely complete a row");
-        partial.storageLimit = Long.MAX_VALUE;
-        require(
-            partial.poll() && partial.stored == 64 && partial.insertions == 2 && partial.order.done == 64,
-            "the next delivery offers only the real remainder, without duplicating the accepted 48");
-
-        CraftingDeliveryFixture large = new CraftingDeliveryFixture(5_000_000_256L);
-        large.produce(5_000_000_256L);
-        require(
-            !large.poll() && large.insertions == 0 && large.order.pendingDelivery() == 5_000_000_256L,
-            "buffering native completion retains a multi-receipt long quantity without int or byte truncation");
-        large.completeNative();
-        boolean delivered = false;
-        for (int poll = 0; poll < 4 && !delivered; poll++) delivered = large.poll();
-        require(
-            delivered && large.stored == 5_000_000_256L && large.order.done == 5_000_000_256L && large.insertions == 3,
-            "three bounded native item receipts deliver the exact five-billion quantity once");
+            rows.tagCount() == 2 && first.getLong("amount") == 5_000_000_256L && second.getLong("amount") == 7,
+            "coalesce exact item identities, retain differing machine NBT and omit covered rows");
+        String token = HologramAeOrderRows.arm(first);
+        require(HologramAeOrderRows.next(rows) == 1, "an interrupted native submission must not be submitted again");
+        String secondToken = HologramAeOrderRows.arm(second);
+        second.setString("state", "crafting");
+        HologramAeOrderRows.summarize(record);
+        require(HologramAeOrderRows.next(rows) == -1 && record.getBoolean("active"), "only AE owns the accepted jobs");
+        var saved = new ByteArrayOutputStream();
+        CompressedStreamTools.writeCompressed(record, saved);
+        var listener = new HologramAeOrderMonitor.Receipt(owner, id, 1, secondToken);
+        var encoded = new ByteArrayOutputStream();
+        try (var stream = new ObjectOutputStream(encoded)) {
+            stream.writeObject(listener);
+        }
+        try (var stream = new ObjectInputStream(new ByteArrayInputStream(encoded.toByteArray()))) {
+            listener = (HologramAeOrderMonitor.Receipt) stream.readObject();
+        }
+        require(HologramAeOrderMonitor.receipts.isEmpty(), "saving or loading a listener cannot complete an order");
+        // A shared CPU's output count can be much larger than the originally requested quantity.
+        listener.apply(null, Long.MAX_VALUE, 7);
+        listener.run();
+        var completion = HologramAeOrderMonitor.receipts.remove();
+        var cancellation = HologramAeOrderMonitor.receipts.remove();
+        for (boolean success : new boolean[] { true, false }) {
+            var restored = CompressedStreamTools.readCompressed(new ByteArrayInputStream(saved.toByteArray()));
+            for (var invalid : new HologramAeOrderMonitor.Receipt[] {
+                new HologramAeOrderMonitor.Receipt(UUID.randomUUID(), id, 1, secondToken),
+                new HologramAeOrderMonitor.Receipt(owner, UUID.randomUUID(), 1, secondToken),
+                new HologramAeOrderMonitor.Receipt(owner, id, 0, secondToken),
+                new HologramAeOrderMonitor.Receipt(owner, id, 1, token),
+                new HologramAeOrderMonitor.Receipt(owner, id, 2, secondToken) })
+                require(!invalid.settle(restored), "foreign or stale native callback cannot settle a row");
+            require(record.equals(restored), "refused callbacks leave all rows unchanged");
+            var winner = success ? completion : cancellation;
+            require(
+                winner.settle(restored) && !completion.settle(restored) && !cancellation.settle(restored),
+                "the first terminal callback wins once, including after reload");
+            HologramAeOrderRows.summarize(restored);
+            require(
+                !restored.getBoolean("active") && "unverified".equals(restored.getString("state"))
+                    && restored.getLong("done") == (success ? 100 : 0)
+                    && restored.getLong("total") == 200
+                    && restored.getTagList("rows", 10)
+                        .getCompoundTagAt(1)
+                        .getLong("amount") == 7,
+                "shared CPU counts do not replace requested amounts or prove delivery of another row");
+            var delayed = new HologramAeOrderMonitor.Receipt(owner, id, 0, token);
+            delayed.apply(null, 5_000_000_256L, 9);
+            require(
+                HologramAeOrderMonitor.receipts.remove()
+                    .settle(restored),
+                "a delayed native receipt resolves the fenced row without resubmitting");
+            HologramAeOrderRows.summarize(restored);
+            require(
+                (success ? "complete" : "cancelled").equals(restored.getString("state"))
+                    && restored.getInteger("completedRows") == (success ? 2 : 1),
+                "an order with a cancelled row never becomes complete");
+        }
     }
 
-    private static void craftingDeliveryFailurePreservesRealReceipts() throws Exception {
-        CraftingDeliveryFixture cancelled = new CraftingDeliveryFixture(64);
-        cancelled.produce(32);
-        cancelled.nativeCancelled = true;
-        cancelled.order.jobStateChange(cancelled.link);
+    private static void recoverLegacyOutputsExactlyOnce() throws Exception {
+        var player = materialPlayer();
+        var owner = HologramConstructionJournal.owner(player);
+        var queued = new NBTTagList();
+        var item = HologramMaterials.itemReceipt(machine(9, 73));
+        item.setInteger("gtmbRecoveryCount", 32);
+        item.setString("gtmbCraftingDeliveryOrder", "old");
+        item.setInteger("gtmbCraftingDeliveryIndex", 1);
+        queued.appendTag(item);
+        var empty = (NBTTagCompound) item.copy();
+        empty.setInteger("gtmbRecoveryCount", 0);
+        queued.appendTag(empty);
+        var fluid = new NBTTagCompound();
+        fluid.setString("FluidName", "water");
+        fluid.setInteger("Amount", 1);
+        fluid.setLong("gtmbRecoveryAmount", 5_000_000_256L);
+        fluid.setBoolean("fluidDelivery", true);
+        queued.appendTag(fluid);
+        owner.setTag("gtmbHologramCraftingDelivery", queued);
+        var audit = new NBTTagList();
+        audit.appendTag(item.copy());
+        owner.setTag("gtmbHologramCraftingUncertainDelivery", audit);
+        HologramAeCraftingOrders.recoverLegacy(player);
+        HologramAeCraftingOrders.recoverLegacy(player);
+        var items = owner.getTagList("gtmbHologramMaterialRecovery", 10);
+        var fluids = owner.getTagList("gtmbHologramFluidRecovery", 10);
         require(
-            !cancelled.poll() && "cancelled".equals(cancelled.order.state)
-                && cancelled.insertions == 0
-                && cancelled.recoveryAmount("gtmbHologramMaterialRecovery") == 32,
-            "cancelled native jobs never flush into an unfinished CPU and preserve their real partial output");
-        CraftingDeliveryFixture shortOutput = new CraftingDeliveryFixture(64);
-        shortOutput.produce(32);
-        shortOutput.completeNative();
+            items.tagCount() == 1 && items.getCompoundTagAt(0)
+                .getInteger("gtmbRecoveryCount") == 32
+                && items.getCompoundTagAt(0)
+                    .getCompoundTag("tag")
+                    .getInteger("mID") == 73
+                && fluids.tagCount() == 1
+                && fluids.getCompoundTagAt(0)
+                    .getLong("gtmbRecoveryAmount") == 5_000_000_256L,
+            "legacy recovery retains exact delivered item and fluid quantities once");
         require(
-            !shortOutput.poll() && "failed".equals(shortOutput.order.state)
-                && shortOutput.insertions == 0
-                && shortOutput.recoveryAmount("gtmbHologramMaterialRecovery") == 32,
-            "native completion without all real outputs fails and preserves the actual 32 instead of minting 64");
-        CraftingDeliveryFixture preparationFailure = new CraftingDeliveryFixture(64);
-        preparationFailure.produce(64);
-        preparationFailure.completeNative();
-        preparationFailure.throwDuringPreparation = true;
-        boolean preparationEscaped = false;
-        try {
-            preparationFailure.poll();
-        } catch (IllegalStateException expected) {
-            require(
-                "Native monitor preparation failed".equals(expected.getMessage()),
-                "the preparation failure is real");
-            preparationEscaped = true;
-            // Match the server tick's existing poll-exception -> finish -> ordinary receipt release path.
-            preparationFailure.order.finish("failed", "Native delivery preparation failed", true);
-        }
-        require(
-            preparationEscaped && "failed".equals(preparationFailure.order.state)
-                && preparationFailure.insertions == 0
-                && preparationFailure.stored == 0
-                && preparationFailure.order.done == 0
-                && preparationFailure.recoveryAmount("gtmbHologramMaterialRecovery") == 64
-                && preparationFailure.recoveryAmount("gtmbHologramCraftingUncertainDelivery") == 0,
-            "failure before any native insertion keeps the actual 64 in ordinary recovery instead of quarantining them");
-        CraftingDeliveryFixture uncertain = new CraftingDeliveryFixture(64);
-        uncertain.produce(64);
-        uncertain.completeNative();
-        uncertain.throwAfterInsertion = true;
-        require(
-            !uncertain.poll() && "failed".equals(uncertain.order.state)
-                && uncertain.order.done == 0
-                && uncertain.order.index == 0
-                && uncertain.stored == 64
-                && uncertain.recoveryAmount("gtmbHologramCraftingUncertainDelivery") == 64
-                && uncertain.recoveryAmount("gtmbHologramMaterialRecovery") == 0,
-            "a native insertion that throws after accepting is quarantined, never mistaken for pending-zero success");
-        uncertain.flush();
-        require(
-            uncertain.insertions == 1 && uncertain.stored == 64,
-            "an unacknowledged insertion is never automatically reoffered and cannot duplicate physical output");
-    }
-
-    /** Models AE1080's synchronous CPU -> requester callback before link completion, not a native-network claim. */
-    private static final class CraftingDeliveryFixture {
-
-        final ItemStack identity = machine(14950, 73);
-        final EntityPlayerMP player;
-        final PlayerSource source;
-        final ICraftingLink link;
-        final HologramAeCraftingOrders.Order order;
-        final IMEMonitor<IAEItemStack> monitor;
-        boolean nativeDone, nativeCancelled, throwAfterInsertion, throwDuringPreparation;
-        int insertions, reentries;
-        long stored, storageLimit = Long.MAX_VALUE;
-
-        @SuppressWarnings("unchecked")
-        CraftingDeliveryFixture(long requested) throws Exception {
-            player = materialPlayer();
-            source = new PlayerSource(player, null);
-            link = (ICraftingLink) java.lang.reflect.Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] { ICraftingLink.class },
-                (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "isDone":
-                            return nativeDone;
-                        case "isCanceled":
-                            return nativeCancelled;
-                        case "cancel":
-                            nativeCancelled = true;
-                            return null;
-                        default:
-                            throw new AssertionError("Unexpected native link boundary: " + method.getName());
-                    }
-                });
-            order = new HologramAeCraftingOrders.Order(
-                player,
-                null,
-                null,
-                new NBTTagCompound(),
-                Collections.singletonList(new HologramAeCraftingOrders.Request(output(requested), "exact output")));
-            order.link = link;
-            order.state = "crafting";
-            monitor = (IMEMonitor<IAEItemStack>) java.lang.reflect.Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] { IMEMonitor.class },
-                (proxy, method, args) -> {
-                    if (!"injectItems".equals(method.getName())) throw new AssertionError(method.getName());
-                    require(
-                        args[1] == Actionable.MODULATE && args[2] == source && source.player == player,
-                        "delivery retains the actual player action source");
-                    IAEItemStack offered = (IAEItemStack) args[0];
-                    require(output(1).isSameType((Object) offered), "delivery retains the complete native item NBT");
-                    insertions++;
-                    if (!nativeDone) {
-                        // AE's crafting inventory has first priority and can feed this old output to its own CPU.
-                        reentries++;
-                        IAEStack<?> remainder = order.injectCraftedItems(link, offered, Actionable.MODULATE);
-                        completeNative();
-                        return remainder;
-                    }
-                    long accepted = Math.min(storageLimit, offered.getStackSize());
-                    stored = Math.addExact(stored, accepted);
-                    if (throwAfterInsertion)
-                        throw new IllegalStateException("Native acknowledgement lost after insert");
-                    return accepted == offered.getStackSize() ? null
-                        : offered.copy()
-                            .setStackSize(offered.getStackSize() - accepted);
-                });
-        }
-
-        IAEItemStack output(long count) {
-            return aeStackFixture(identity, count);
-        }
-
-        void produce(long count) {
-            require(
-                order.injectCraftedItems(link, output(count), Actionable.MODULATE) == null,
-                "the production requester accepts only the real native batch into its durable ledger");
-        }
-
-        void completeNative() {
-            nativeDone = true;
-            order.jobStateChange(link);
-        }
-
-        void flush() {
-            order.flushDeliveries((receipt, offered) -> {
-                ItemStack sample = HologramMaterials.recoveryItem(receipt);
-                if (throwDuringPreparation) throw new IllegalStateException("Native monitor preparation failed");
-                return () -> {
-                    IAEItemStack remainder = monitor
-                        .injectItems(aeStackFixture(sample, offered), Actionable.MODULATE, source);
-                    return remainder == null ? 0 : remainder.getStackSize();
-                };
-            });
-        }
-
-        boolean poll() {
-            return order.pollDelivery(this::flush);
-        }
-
-        long recoveryAmount(String key) {
-            NBTTagList ledger = player.getEntityData()
-                .getCompoundTag(net.minecraft.entity.player.EntityPlayer.PERSISTED_NBT_TAG)
-                .getTagList(key, 10);
-            long amount = 0;
-            for (int i = 0; i < ledger.tagCount(); i++) amount += ledger.getCompoundTagAt(i)
-                .getInteger("gtmbRecoveryCount");
-            return amount;
-        }
+            owner.getTagList("gtmbHologramCraftingDelivery", 10)
+                .tagCount() == 0
+                && owner.getTagList("gtmbHologramCraftingUncertainDelivery", 10)
+                    .tagCount() == 1,
+            "a second login cannot deliver a quarantined receipt or resurrect an old order");
     }
 
     private static void boundedObservationGrowth() {

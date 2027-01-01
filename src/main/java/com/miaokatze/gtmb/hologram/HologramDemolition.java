@@ -65,7 +65,7 @@ public final class HologramDemolition {
         if (scopedRefusal != null) throw new IOException(scopedRefusal);
         if (active(player)) throw new IOException("拆除正在进行，请先等待完成或取消");
         if (HologramConstructionJobs.size() >= 64) throw new IOException("拆除任务已满，请稍后重试");
-        if (HologramAeCraftingOrders.active(player) || busy(HologramWorkspace.find(player.getUniqueID()))
+        if (busy(HologramWorkspace.find(player.getUniqueID()))
             || busy(HologramWorkspace.AREA_EDITORS.get(player.getUniqueID())))
             throw new IOException("请先完成或取消当前施工、导入或保存任务");
         Map<String, HologramSession> structures = HologramWorkspace.AREA_STRUCTURES.get(player.getUniqueID());
@@ -213,6 +213,12 @@ public final class HologramDemolition {
             this.removed = removed;
             this.drops = drops;
             this.failure = failure;
+        }
+    }
+
+    static boolean canHarvest(EntityPlayerMP player, Block block, int metadata, int x, int y, int z) {
+        try (ToolScope tool = new ToolScope(player, block, metadata, x, y, z)) {
+            return block.canHarvestBlock(player, metadata);
         }
     }
 

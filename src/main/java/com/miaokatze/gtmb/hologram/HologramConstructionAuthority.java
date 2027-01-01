@@ -35,8 +35,7 @@ final class HologramConstructionAuthority {
     }
 
     private static boolean quiet(EntityPlayerMP player, HologramSession origin, boolean preserveIdleDraft) {
-        if (HologramWorkspace.find(player.getUniqueID()) != origin || HologramDemolition.active(player)
-            || HologramAeCraftingOrders.active(player)) return false;
+        if (HologramWorkspace.find(player.getUniqueID()) != origin || HologramDemolition.active(player)) return false;
         HologramArea area = HologramWorkspace.AREAS.get(player.getUniqueID());
         return (area == null || !area.selecting && !area.importing)
             && (origin == null || origin.player == player && HologramEditorWorkspaceRegistry.idle(origin)

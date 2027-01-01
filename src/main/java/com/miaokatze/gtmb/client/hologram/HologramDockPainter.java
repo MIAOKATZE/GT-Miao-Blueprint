@@ -23,7 +23,7 @@ final class HologramDockPainter {
         Action.UNGROUP, Action.CENTER, Action.CROSSING, Action.STEP, Action.REPEAT, Action.SITE_OVERVIEW,
         Action.SITE_CHANNEL, Action.SITE_HATCH, Action.SITE_DIFFERENCE, Action.SITE_GROUP, Action.SITE_NEXT,
         Action.SITE_BACK, Action.SITE_STEP, Action.SITE_APPLY, Action.SITE_LEAVE, Action.SITE_REVIEW, Action.LAYER_MODE,
-        Action.LAYER_ALL };
+        Action.LAYER_ALL, Action.PREVIEW_MATERIALS };
 
     private HologramDockPainter() {}
 
@@ -185,12 +185,6 @@ final class HologramDockPainter {
                 };
             default -> null;
         };
-        if (icon != null) {
-            boolean iconOnly = action == Action.FOLD || action == Action.SLICE && face.sliceInHeader();
-            int left = iconOnly ? (w - 12) / 2 : 5;
-            HologramEditorIcons.draw(icon, x + left, y + (h - 12) / 2, 12, primary, enabled, active || down, hover);
-            if (iconOnly) return;
-        }
         String title = switch (action) {
             case SITE_OVERVIEW, SITE_DIFFERENCE, SITE_CHANNEL, SITE_HATCH, SITE_LEAVE, SITE_REVIEW, SITE_APPLY -> text(
                 action.name());
@@ -227,12 +221,30 @@ final class HologramDockPainter {
             case SLICE -> text("slice");
             case UNLOCK -> text("unlock");
             case PRIMARY -> text("primary." + face.context);
+            case PREVIEW_MATERIALS -> text("previewMaterials");
             default -> "";
         };
+        boolean splitPrimary = action == Action.PRIMARY && w < action.w;
+        if (splitPrimary && Minecraft.getMinecraft().fontRenderer.getStringWidth(title) > w - 21) icon = null;
+        if (icon != null) {
+            boolean iconOnly = action == Action.FOLD || action == Action.SLICE && face.sliceInHeader();
+            int left = iconOnly ? (w - 12) / 2 : 5;
+            HologramEditorIcons.draw(icon, x + left, y + (h - 12) / 2, 12, primary, enabled, active || down, hover);
+            if (iconOnly) return;
+        }
         var palette = HologramEditorTheme.PALETTE;
         int ink = !enabled ? palette.textDisabled() : primary ? palette.textOnPrimary() : palette.textOnButton();
         int inset = icon == null ? 2 : 18;
-        UiBehaviors.drawFittedSingleLine(title, x + inset, y, w - inset - 2, h, ink, false, Alignment.Center);
+        UiBehaviors.drawFittedSingleLine(
+            title,
+            x + inset,
+            y,
+            w - inset - 2,
+            h,
+            ink,
+            false,
+            Alignment.Center,
+            !splitPrimary && action != Action.PREVIEW_MATERIALS);
     }
 
     private static String waiting(HologramDockFace face, boolean detail) {
@@ -291,6 +303,7 @@ final class HologramDockPainter {
             case UNLOCK -> text(
                 face.count > 1 ? "tip.keep" : "CUT_LOCKED".equals(face.context) ? "tip.move" : "tip.unlock");
             case PRIMARY -> face.canPrimary ? text("tip." + face.context) : waiting(face, true);
+            case PREVIEW_MATERIALS -> text("tip.previewMaterials");
             default -> "";
         };
     }

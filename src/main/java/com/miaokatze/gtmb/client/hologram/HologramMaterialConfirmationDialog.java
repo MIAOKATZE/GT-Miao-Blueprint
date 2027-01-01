@@ -73,6 +73,10 @@ final class HologramMaterialConfirmationDialog {
     /** Only detached rendering data and explicit user actions cross this boundary. */
     interface LocalView {
 
+        default HologramProjectionReview projection() {
+            return null;
+        }
+
         LocalFrame localFrame(); // null if the owning screen/source is no longer current
 
         boolean localSubmitAvailable();
@@ -368,6 +372,8 @@ final class HologramMaterialConfirmationDialog {
 
     private ModularPanel build() {
         panelBuilds++;
+        var projection = local ? localView.projection() : null;
+        boolean estimate = local && projection == null;
         MaterialPanel panel = new MaterialPanel(
             local ? "gtmb_local_material_review"
                 : lessonClose == null ? "gtmb_material_confirmation"
@@ -378,15 +384,21 @@ final class HologramMaterialConfirmationDialog {
             .background(HologramMuiTheme.CLOTH);
         HologramMuiTheme.header(
             panel,
-            () -> descriptive() ? projectorOr("native.ui.view_materials_local_record", "查看材料 · 本地记录")
-                : local ? projectorOr("native.ui.view_materials_local_estimate", "查看材料 · 本地估算")
-                    : lessonClose == null ? ui.review.lastConfirmationTitle()
-                        : projectorOr("native.ui.materials_and_changes_tutorial_plan", "材料与改动 · 教学规划"),
+            () -> projection != null ? projection.title()
+                : descriptive() ? projectorOr("native.ui.view_materials_local_record", "查看材料 · 本地记录")
+                    : local ? projectorOr("native.ui.view_materials_local_estimate", "查看材料 · 本地估算")
+                        : lessonClose == null ? ui.review.lastConfirmationTitle()
+                            : projectorOr("native.ui.materials_and_changes_tutorial_plan", "材料与改动 · 教学规划"),
             WIDTH);
         panel.child(HologramMuiTheme.label(this::scopeLabel, 14, 38, 604, 15, HologramMuiTheme.MUTED));
         panel.child(
             HologramMuiTheme.label(this::reviewHint, 14, 55, 604, 15, HologramMuiTheme.MUTED)
                 .tooltipBuilder(t -> {
+                    if (projection != null) {
+                        t.addLine(projection.hint());
+                        t.addLine(projection.details());
+                        return;
+                    }
                     if (descriptive()) {
                         t.addLine(
                             projectorOr(
@@ -433,7 +445,7 @@ final class HologramMaterialConfirmationDialog {
         panel.child(
             HologramMuiTheme.label(
                 () -> descriptive() ? projectorOr("native.ui.matching_local_inventory_items", "本机背包同物品")
-                    : local ? projectorOr("native.ui.known_inventory", "背包已知")
+                    : estimate ? projectorOr("native.ui.known_inventory", "背包已知")
                         : projectorOr("native.ui.available", "已有"),
                 384 + ROW_INSET,
                 77,
@@ -443,7 +455,7 @@ final class HologramMaterialConfirmationDialog {
         panel.child(
             HologramMuiTheme.label(
                 () -> descriptive() ? ""
-                    : local ? projectorOr("native.ui.inventory_shortfall", "背包差额")
+                    : estimate ? projectorOr("native.ui.inventory_shortfall", "背包差额")
                         : projectorOr("native.ui.missing_93", "缺失"),
                 498 + ROW_INSET,
                 77,
@@ -473,10 +485,10 @@ final class HologramMaterialConfirmationDialog {
             if (row.data.hasKey("hatchChange", 8)) t.addLine(row.data.getString("hatchChange"));
             t.addLine(
                 (projectorOr("native.ui.required_95", "需求") + " ") + row.required
-                    + (local ? (" " + projectorOr("native.ui.known_inventory_96", "/ 背包已知") + " ")
+                    + (estimate ? (" " + projectorOr("native.ui.known_inventory_96", "/ 背包已知") + " ")
                         : (" " + projectorOr("native.ui.available_97", "/ 已有") + " "))
                     + row.available
-                    + (local ? (" " + projectorOr("native.ui.inventory_shortfall_98", "/ 背包差额") + " ")
+                    + (estimate ? (" " + projectorOr("native.ui.inventory_shortfall_98", "/ 背包差额") + " ")
                         : (" " + projectorOr("native.ui.missing_99", "/ 缺失") + " "))
                     + row.missing
                     + " "
@@ -509,16 +521,24 @@ final class HologramMaterialConfirmationDialog {
             panel.child(HologramMuiTheme.label(this::status, 14, 299, 604, 16, HologramMuiTheme.TEXT));
             panel.child(
                 HologramMuiTheme.label(
-                    () -> localView.localHatchDelta()
-                        ? projectorOr("native.ui.construction_consumption_summary", "施工结束后，聊天栏会汇报实际用量和退料。")
-                        : descriptive() ? projectorOr("native.ui.view_only_no_materials_consumed", "蓝图材料清单")
-                            : projectorOr("native.ui.local_estimate_no_materials_consumed", "预计用料"),
+                    () -> projection != null ? projection.details()
+                        : localView.localHatchDelta()
+                            ? projectorOr("native.ui.construction_consumption_summary", "施工结束后，聊天栏会汇报实际用量和退料。")
+                            : descriptive() ? projectorOr("native.ui.view_only_no_materials_consumed", "蓝图材料清单")
+                                : projectorOr("native.ui.local_estimate_no_materials_consumed", "预计用料"),
                     14,
                     316,
                     604,
                     16,
                     HologramMuiTheme.MUTED));
             panel.child(HologramMuiTheme.label(localView::localSourcesLabel, 14, 340, 210, 16, HologramMuiTheme.MUTED));
+            if (projection != null && projection.preview) {
+                panel.child(
+                    HologramMuiTheme
+                        .label(() -> projectorOr("stock.copies", "份数"), 14, 369, 50, 23, HologramMuiTheme.TITLE));
+                // Retain one extra digit so an overflowing paste cannot be truncated into a valid order.
+                panel.child(HologramMuiTheme.textField(projection.amount, 66, 369, 92, 23, 11));
+            }
             if (localView.hasBindingChoices()) {
                 panel.child(
                     button(
@@ -600,6 +620,12 @@ final class HologramMaterialConfirmationDialog {
                     () -> localView.localAction(LocalAction.BACK),
                     () -> true,
                     () -> 0));
+            if (projection != null && projection.preview) {
+                panel.child(
+                    HologramMuiTheme.label(projection::notice, 184, 402, 434, 23, HologramMuiTheme.TEXT)
+                        .color(projection::ink));
+                return panel;
+            }
             panel.child(button(55, localView::localSubmitLabel, 184, 402, 434, () -> {
                 if (localView.localSubmitAvailable()) localView.localAction(LocalAction.SUBMIT);
                 else localView.localSubmitDenied();
@@ -826,12 +852,15 @@ final class HologramMaterialConfirmationDialog {
     }
 
     private String localEmptyLabel() {
+        if (localFrame != null && localView.projection() != null) return localFrame.emptyLabel();
         if (descriptive()) return localFrame.emptyLabel();
         return localFrame == null || !localFrame.ready() ? projectorOr("native.ui.calculating_locally", "正在本地统计…")
             : localFrame.emptyLabel();
     }
 
     private String reviewHint() {
+        if (local && localView.projection() != null) return localView.projection()
+            .hint();
         if (descriptive()) return projectorOr(
             "native.ui.shows_recorded_items_and_local_inventory_construction",
             "查看原图记录和本机背包；施工用量、容器及 AE 均未核验。");
@@ -872,6 +901,8 @@ final class HologramMaterialConfirmationDialog {
     private String unavailableReason(int id) {
         if (local) {
             if (id == 55) return localView.localSubmitBlocker();
+            if (id == 253 && localView.projection() != null) return localView.projection()
+                .orderBlocker();
             if (id == 245 && !localView.localVoucherAvailable()) return localView.localVoucherBlocker();
             return "";
         }

@@ -50,6 +50,26 @@ public final class HologramClientRemoteNativePlacement {
         return wire != null;
     }
 
+    static UUID previewId(HologramLibraryClient.DisplaySource source) {
+        Task task = active;
+        return task != null && task.sourceFiles == source
+            && task.ready
+            && !task.cancelled
+            && !task.retired
+            && task.ticket == null
+            && task.version.getAsBoolean() ? task.prepare.id : null;
+    }
+
+    static boolean preparing(HologramLibraryClient.DisplaySource source) {
+        Task task = active;
+        return task != null && task.sourceFiles == source
+            && !task.ready
+            && !task.cancelled
+            && !task.retired
+            && task.ticket == null
+            && task.version.getAsBoolean();
+    }
+
     static void prepare(HologramLibraryClient owner, HologramLibraryClient.DisplaySource source, Minecraft client) {
         if (wire == null || active != null
             || source.nativeReceipt == null

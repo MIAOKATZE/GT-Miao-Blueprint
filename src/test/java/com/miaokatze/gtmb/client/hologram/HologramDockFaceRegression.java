@@ -17,6 +17,15 @@ public final class HologramDockFaceRegression {
     }
 
     static void verifyDock() {
+        for (int flags = 0; flags < 8; flags++) {
+            var preview = new HologramDockFace();
+            preview.field = (flags & 1) != 0;
+            preview.layers = (flags & 2) != 0;
+            preview.adjustable = preview.canUnlock = (flags & 4) != 0;
+            preview.context = preview.canUnlock ? "LOCKED" : "MOVING";
+            preview.canRotate = true;
+            verifyPixels(preview, preview.width(), preview.height());
+        }
         HologramDockFace face = new HologramDockFace();
         face.context = "SITE";
         for (var page : HologramIsoSite.Page.values()) {
@@ -112,7 +121,7 @@ public final class HologramDockFaceRegression {
                 face.canPrimary = ready;
                 for (Action action : Action.values()) {
                     boolean available = switch (action) {
-                        case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, CENTER, CROSSING, STEP, REPEAT -> false;
+                        case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, CENTER, CROSSING, STEP, REPEAT, PREVIEW_MATERIALS -> false;
                         case SITE_OVERVIEW, SITE_DIFFERENCE, SITE_CHANNEL, SITE_HATCH, SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_LEAVE, SITE_REVIEW -> false;
                         case LAYER_MODE, LAYER_RULER, LAYER_ALL -> face.layers;
                         case FOLD -> true;

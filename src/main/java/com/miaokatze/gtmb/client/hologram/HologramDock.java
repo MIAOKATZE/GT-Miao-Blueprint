@@ -177,6 +177,7 @@ public final class HologramDock implements CameraOverlay {
         boolean compact = !HologramFieldScreen.open() && (w < 460 || h < 270);
         face.context = next.name();
         face.field = HologramFieldScreen.open();
+        face.emptyDraft = HologramFieldScreen.emptyDraft();
         face.canRotate = next.canRotate();
         face.adjustable = next == Context.LOCKED;
         face.repeatable = next == Context.WORKSPACE && HologramLocalPlacement.INSTANCE.canRepeat();
@@ -335,11 +336,7 @@ public final class HologramDock implements CameraOverlay {
         drag(x, y);
         Action action = face.pressed;
         boolean commit = button == 0 && contains(x, y)
-            && action != Action.NONE
-            && face.enabled(action)
-            && hitPresented(x, y) == action
-            && pressedIdentity != null
-            && pressedIdentity == HologramDockActions.identity(context);
+            && face.consumeClick(hitPresented(x, y), pressedIdentity, HologramDockActions.identity(context));
         boolean moved = dragged;
         if (!face.field && moved && (action == Action.HEADER || face.collapsed)) {
             dock.release(x, y, System.nanoTime());
@@ -407,6 +404,7 @@ public final class HologramDock implements CameraOverlay {
             }
             case ROTATE, SPIN -> HologramDockActions.rotate(context, HologramClient.controlHeld());
             case PRIMARY -> HologramDockActions.primary(context);
+            case PREVIEW_MATERIALS -> HologramDockActions.previewMaterials(context);
             case UNLOCK -> HologramDockActions.unlock(context);
             default -> {}
         }

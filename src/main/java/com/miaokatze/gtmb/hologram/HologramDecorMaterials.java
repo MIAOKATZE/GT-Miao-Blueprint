@@ -166,20 +166,7 @@ public final class HologramDecorMaterials {
                     if (remaining == 0) break;
                 }
                 if (remaining == 0) continue;
-                // Each Cost represents one native drop stack. Its raw fraction prices the entire stack.
-                Balance balance = balance(after, cost.raw);
-                BigInteger before = balance.ceil();
-                long divisor;
-                long amount;
-                try {
-                    divisor = Math.multiplyExact(cost.denominator, cost.prebuilt.stackSize);
-                    amount = Math.multiplyExact(cost.numerator, remaining);
-                } catch (ArithmeticException overflow) {
-                    throw new IOException("Decoration material quantity exceeds supported range", overflow);
-                }
-                balance.add(amount, divisor);
-                BigInteger charge = balance.ceil()
-                    .subtract(before);
+                BigInteger charge = rawCharge(after, cost, remaining);
                 if (charge.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0)
                     throw new IOException("Decoration material quantity exceeds supported range");
                 if (charge.signum() > 0) add(items, cost.raw, charge.intValue());
@@ -194,6 +181,31 @@ public final class HologramDecorMaterials {
             balances = copyBalances(quote.after);
             revision++;
         }
+    }
+
+    /** A dry run uses the same fractional charges with no per-cell transactions or stack size limit. */
+    static final class ProjectionLedger {
+
+        private final List<Balance> balances = new ArrayList<>();
+
+        long charge(Cost cost, long remaining) throws IOException {
+            return rawCharge(balances, cost, remaining).longValueExact();
+        }
+    }
+
+    // Each Cost represents one native drop stack. Its raw fraction prices the entire stack.
+    private static BigInteger rawCharge(List<Balance> after, Cost cost, long remaining) throws IOException {
+        Balance balance = balance(after, cost.raw);
+        BigInteger before = balance.ceil();
+        try {
+            balance.add(
+                Math.multiplyExact(cost.numerator, remaining),
+                Math.multiplyExact(cost.denominator, cost.prebuilt.stackSize));
+        } catch (ArithmeticException overflow) {
+            throw new IOException("Decoration material quantity exceeds supported range", overflow);
+        }
+        return balance.ceil()
+            .subtract(before);
     }
 
     public static boolean supports(Block block) {

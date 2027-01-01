@@ -34,6 +34,7 @@ final class HologramDockFace {
         COPY(7, 119, 63, 19),
         PASTE(73, 119, 64, 19),
         PRIMARY(7, 119, 130, 19),
+        PREVIEW_MATERIALS(88, 119, 49, 19),
         STRUCTURE(7, 141, 41, 18),
         GROUP(51, 141, 41, 18),
         UNGROUP(95, 141, 42, 18),
@@ -65,7 +66,7 @@ final class HologramDockFace {
 
     private static final Action[] ACTIONS = Action.values();
 
-    boolean field, compactEdit, collapsed, canRotate, canUnlock, canPrimary, slice;
+    boolean field, compactEdit, collapsed, canRotate, canUnlock, canPrimary, slice, emptyDraft;
     boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
     boolean structureAvailable, structureActive, repeatable;
     boolean siteCanEdit, siteCanApply;
@@ -163,6 +164,8 @@ final class HologramDockFace {
         }
         if (field && (action == Action.SITE_GROUP || action == Action.SITE_NEXT)) return Action.PRIMARY.w;
         if (field && action == Action.ISO) return Action.PRIMARY.w;
+        if (action == Action.PRIMARY && visible(Action.PREVIEW_MATERIALS))
+            return Action.PREVIEW_MATERIALS.x - Action.PRIMARY.x - 3;
         if (action == Action.STRUCTURE && (!editing || field)) return Action.PRIMARY.w;
         if (!canUnlock && (action == Action.ROTATE || action == Action.SLICE)) return Action.PRIMARY.w;
         return action.w;
@@ -216,6 +219,11 @@ final class HologramDockFace {
             default -> false;
         }) return false;
         switch (action) {
+            case PREVIEW_MATERIALS -> {
+                return !emptyDraft && !editing
+                    && !structureActive
+                    && ("MOVING".equals(context) || "LOCKED".equals(context));
+            }
             case STRUCTURE -> {
                 return adjustable;
             }
@@ -285,6 +293,15 @@ final class HologramDockFace {
             case PRIMARY -> canPrimary;
             default -> true;
         };
+    }
+
+    boolean consumeClick(Action released, Object pressedIdentity, Object currentIdentity) {
+        Action action = pressed;
+        pressed = Action.NONE;
+        return action != Action.NONE && action == released
+            && enabled(action)
+            && pressedIdentity != null
+            && pressedIdentity == currentIdentity;
     }
 
     Action hit(int localX, int localY) {

@@ -1061,7 +1061,7 @@ public final class HologramClient {
                 : text("guide.bindIso", "Bind the isometric camera in Controls to see this projection from above."));
     }
 
-    private static void invalidateHudCache() {
+    static void invalidateHudCache() {
         hudCacheValid = false;
         hudLines.clear();
         hudStateRef = null;
@@ -1411,6 +1411,8 @@ public final class HologramClient {
             snapshotProgress,
             libraryProgress,
             targetAnchor);
+        if (projector && !pending && !bgBusy && !HologramCutClient.INSTANCE.active())
+            hudLines.add(HologramOrderClient.hint());
         if (cacheable) {
             hudCacheValid = true;
             hudScaledWidth = scaledW;
@@ -1700,6 +1702,7 @@ public final class HologramClient {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
         syncSnapshotWorld();
+        HologramOrderSnapshot.tick(mc);
         boolean active = hasActiveClientWork(mc);
         if (!active && !wasActiveClientWork && !inputScreenChanged) return;
         wasActiveClientWork = active;
@@ -1845,6 +1848,7 @@ public final class HologramClient {
     @SubscribeEvent
     public void cutWorldKey(InputEvent.KeyInputEvent event) {
         if (!worldInputFocused()) return;
+        if (HologramOrderClient.keyInput()) return;
         if (escapePressed()) {
             if (worldEscapeKeyTime == Keyboard.getEventNanoseconds()) return;
             if (HologramIsometricCamera.INSTANCE.active()) {
@@ -2507,6 +2511,7 @@ public final class HologramClient {
         HologramLocalControllerGhost.clear();
         controllerOpen.forgetTarget();
         boolean connectionChanged = connection != assemblyConnection;
+        if (connectionChanged) HologramOrderClient.disconnected();
         if (connectionChanged || world == null) HologramControllerPreferences.clear();
         previewDistance.sync(false, null, "");
         assembly = new HologramSnapshotAssembly();

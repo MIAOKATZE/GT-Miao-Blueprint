@@ -47,8 +47,10 @@ final class HologramWirelessAccessRegression {
             player.worldObj = world;
             player.posY = 64;
             player.posX = .5;
-            boolean[] extract = { true }, craft = { true };
+            boolean[] extract = { true }, craft = { true }, available = { true };
             ISecurityGrid security = proxy(ISecurityGrid.class, (p, method, args) -> {
+                if ("isAvailable".equals(method.getName())) return available[0];
+                if ("getOwner".equals(method.getName())) return 31;
                 if (!"hasPermission".equals(method.getName())) throw new AssertionError(method.getName());
                 return args[1] == SecurityPermissions.EXTRACT ? extract[0]
                     : args[1] == SecurityPermissions.CRAFT ? craft[0] : true;
@@ -166,8 +168,31 @@ final class HologramWirelessAccessRegression {
             require(
                 context.craftingGrid() == grid[0],
                 "the next tick recovers when the carried terminal returns to range");
+            require(
+                HologramOrderBook.network(context)
+                    .isEmpty(),
+                "non-native binding cannot expose shared history");
+            key[0] = "-123456";
+            set(HologramMaterials.Context.class, context, "terminalKey", key[0]);
+            require("31_-123456".equals(HologramOrderBook.network(context)), "share the authorized grid only");
+            available[0] = false;
+            require(
+                HologramOrderBook.network(context)
+                    .isEmpty(),
+                "default AE permissions cannot expose other orders");
+            available[0] = true;
+            craft[0] = false;
+            require(
+                HologramOrderBook.network(context)
+                    .isEmpty(),
+                "revoking craft removes shared order access");
+            craft[0] = true;
             key[0] = "rebound-terminal";
             require(context.craftingGrid() == null, "rebinding a carried terminal cannot reuse an old authorization");
+            require(
+                HologramOrderBook.network(context)
+                    .isEmpty(),
+                "the new binding cannot reuse old order access");
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("Wireless access regression", failure);
         }

@@ -6,6 +6,7 @@ import java.math.BigInteger;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
@@ -21,6 +22,7 @@ final class HologramClientMaterialStock {
 
     private static final AtomicLong sequence = new AtomicLong();
     private static final ConcurrentHashMap<Long, HologramClientMaterialStock> pending = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, NBTTagCompound> snapshots = new ConcurrentHashMap<>();
     private static volatile SourceChange sourceChange;
     static {
         HologramMaterialStockWire.listen((reply, inbound) -> {
@@ -30,6 +32,9 @@ final class HologramClientMaterialStock {
                 return;
             }
             var owner = pending.remove(reply.getLong("id"));
+            var snapshot = snapshots.remove(reply.getLong("id"));
+            if (snapshot != null && !reply.getBoolean("accepted"))
+                HologramLibraryClient.INSTANCE.projectedMain(() -> HologramOrderSnapshot.discard(snapshot));
             if (owner != null && owner.connection == inbound) owner.inbox.set(reply);
         });
     }
@@ -38,6 +43,7 @@ final class HologramClientMaterialStock {
         sourceChange = null;
         for (var owner : pending.values()) owner.close();
         pending.clear();
+        snapshots.clear(); // A disconnected order may have been accepted. Recovery resolves ownership on rejoin.
     }
 
     private static final class SourceChange {
@@ -131,6 +137,7 @@ final class HologramClientMaterialStock {
     private NBTTagCompound observed, demand;
     private int sourceKey = -1;
     private boolean quoteNeeded = true;
+    private boolean saving, submitting;
     private boolean closed;
     private String message = "";
 
@@ -144,15 +151,11 @@ final class HologramClientMaterialStock {
     }
 
     void tick(NBTTagCompound theory, HologramMaterials.Settings settings) {
-        tick(theory, settings, true);
+        tickReadOnly(theory, settings);
     }
 
     // A passive observer never schedules further requests on account of somebody else's AE order.
     void tickReadOnly(NBTTagCompound theory, HologramMaterials.Settings settings) {
-        tick(theory, settings, false);
-    }
-
-    private void tick(NBTTagCompound theory, HologramMaterials.Settings settings, boolean watchOrder) {
         if (closed) return;
         var client = Minecraft.getMinecraft();
         if (client == null || client.thePlayer == null || client.theWorld == null) return;
@@ -179,6 +182,7 @@ final class HologramClientMaterialStock {
         NBTTagCompound reply = inbox.getAndSet(null);
         if (reply != null && reply.getLong("id") == request) {
             request = 0;
+            submitting = false;
             observed = reply.getBoolean("stockKnown") ? reply : null;
             if (reply.hasKey("statusKey"))
                 message = HologramUiText.projectorOr(reply.getString("statusKey"), "Material sources unavailable");
@@ -186,16 +190,18 @@ final class HologramClientMaterialStock {
             else message = "";
         }
         long now = System.nanoTime();
-        if (request != 0 && now - sent > 5_000_000_000L) {
+        if (request != 0 && now - sent > (theory.hasKey("projection") ? 180_000_000_000L : 5_000_000_000L)) {
             pending.remove(request, this);
+            snapshots.remove(request);
             request = 0;
+            submitting = false;
             observed = null;
             message = HologramUiText.projectorOr("stock.sources_unavailable", "Material sources unavailable");
         }
-        // The standalone stock pane still receives the existing active AE order's progress here.
-        if (request == 0 && (quoteNeeded || watchOrder && ordering() && now - sent >= 1_000_000_000L)) {
+        // Order progress belongs to the centre. Reprice only a changed bill or an explicit refresh.
+        if (request == 0 && quoteNeeded) {
             quoteNeeded = false;
-            send(theory, settings, "stock");
+            send(theory, settings, null);
         }
     }
 
@@ -220,32 +226,19 @@ final class HologramClientMaterialStock {
     }
 
     boolean ready() {
-        return !closed && observed != null && request == 0;
+        return !closed && observed != null && request == 0 && !saving && !submitting;
     }
 
     String message() {
-        if (observed != null && observed.getCompoundTag("materialOrder")
-            .hasKey("state")) {
-            var order = observed.getCompoundTag("materialOrder");
-            return HologramUiText.projectorOr(
-                "stock.ae_progress",
-                "AE %1$s: %2$s / %3$s",
-                HologramUiText.projectorOr("stock.ae_" + order.getString("state"), order.getString("state")),
-                order.getLong("done"),
-                order.getLong("total"));
-        }
-        return message;
+        return ordering() ? HologramUiText.projectorOr("stock.saving_order", "正在保存投影并提交订单…") : message;
     }
 
     boolean ordering() {
-        return observed != null && observed.getCompoundTag("materialOrder")
-            .getBoolean("active");
+        return saving || submitting;
     }
 
     String orderLabel() {
-        return HologramUiText.projectorOr(
-            ordering() ? "stock.cancel_ae_order" : "stock.order_ae",
-            ordering() ? "Cancel AE order" : "Order missing items from AE");
+        return HologramUiText.projectorOr("stock.order_ae", "AE 缺料下单");
     }
 
     void refresh() {
@@ -253,27 +246,49 @@ final class HologramClientMaterialStock {
     }
 
     void invalidateDemand() {
+        if (submitting) return;
         pending.remove(request, this);
         request = 0;
         inbox.set(null);
         observed = null;
+        message = "";
         quoteNeeded = true;
     }
 
-    void order(NBTTagCompound theory, HologramMaterials.Settings settings) {
-        if (!ready()) return;
-        boolean cancel = ordering();
-        if (cancel) quoteNeeded = true;
-        send(theory, settings, cancel ? "cancelOrder" : "order");
+    void order(NBTTagCompound theory, HologramMaterials.Settings settings, HologramOrderSnapshot.Source snapshot,
+        BooleanSupplier current) {
+        if (!ready() || demand != theory || !current.getAsBoolean()) return;
+        if (snapshot == null) {
+            failedSnapshot();
+            return;
+        }
+        var priced = observed;
+        saving = true;
+        snapshot.save(saved -> {
+            saving = false;
+            if (closed || !current.getAsBoolean() || demand != theory || priced != observed || !ready()) {
+                HologramOrderSnapshot.discard(saved);
+                return;
+            }
+            var projection = theory.getCompoundTag("projection");
+            saved.setBoolean("previewOnly", projection.getBoolean("preview"));
+            saved.setInteger("previewCopies", Math.max(1, projection.getInteger("copies")));
+            if (!send(theory, settings, saved)) HologramOrderSnapshot.discard(saved);
+        }, this::failedSnapshot);
     }
 
-    private void send(NBTTagCompound theory, HologramMaterials.Settings settings, String operation) {
+    private void failedSnapshot() {
+        saving = false;
+        message = HologramUiText.projectorOr("stock.snapshot_required", "未能保存当前投影，未下单。");
+    }
+
+    private boolean send(NBTTagCompound theory, HologramMaterials.Settings settings, NBTTagCompound snapshot) {
         var client = Minecraft.getMinecraft();
-        if (closed || !current(client) || request != 0) return;
+        if (closed || !current(client) || request != 0) return false;
         NBTTagList requested = new NBTTagList();
         NBTTagList rows = theory.getTagList("rows", 10);
         java.util.Map<NBTTagCompound, NBTTagCompound> identities = new java.util.LinkedHashMap<>();
-        for (int i = 0; !"cancelOrder".equals(operation) && i < rows.tagCount(); i++) {
+        for (int i = 0; i < rows.tagCount(); i++) {
             var row = rows.getCompoundTagAt(i);
             if (!"item".equals(row.getString("kind"))) continue;
             var item = HologramMaterialQuote.readItem(row);
@@ -295,7 +310,7 @@ final class HologramClientMaterialStock {
         }
         if (identities.size() > HologramMaterialStockWire.MAX_ROWS) {
             message = HologramUiText.projectorOr("stock.sources_unavailable", "Material sources unavailable");
-            return;
+            return false;
         }
         identities.values()
             .forEach(requested::appendTag);
@@ -304,17 +319,30 @@ final class HologramClientMaterialStock {
         sent = System.nanoTime();
         pending.put(id, this);
         int mask = HologramProjectedMainPolicy.structurePlacementKey(settings, true);
-        String order = observed == null ? ""
-            : observed.getCompoundTag("materialOrder")
-                .getString("orderId");
+        var projection = theory.hasKey("projection", 10) ? theory.getCompoundTag("projection") : null;
+        if (snapshot != null) snapshots.put(id, snapshot);
         try {
-            if (HologramMaterialStockWire
-                .request(id, tool, slot, client.thePlayer.dimension, mask, operation, requested, order)) return;
+            if (HologramMaterialStockWire.request(
+                id,
+                tool,
+                slot,
+                client.thePlayer.dimension,
+                mask,
+                snapshot == null ? "stock" : "order",
+                requested,
+                "",
+                projection,
+                snapshot)) {
+                submitting = snapshot != null;
+                return true;
+            }
         } catch (RuntimeException | LinkageError unavailable) {
             message = HologramUiText.projectorOr("stock.sources_unavailable", "Material sources unavailable");
         }
+        snapshots.remove(id);
         pending.remove(id, this);
         request = 0;
+        return false;
     }
 
     NBTTagCompound overlay(NBTTagCompound local) {

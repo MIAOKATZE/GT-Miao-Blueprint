@@ -31,7 +31,7 @@ final class HologramLocalPlacement {
     private HologramLibraryClient library;
     private Object world, connection, player;
     private int dimension, toolSlot = -1;
-    private boolean locked, submitting;
+    private boolean locked, submitting, restoredVoucher;
     private final HologramLockedProjectionLifetime lifetime = new HologramLockedProjectionLifetime();
     // Once admitted, the transport owns this exact attempt. A review/layout revision is not a job ID.
     private Submission admitted;
@@ -336,6 +336,18 @@ final class HologramLocalPlacement {
         install(library, prepared, null, new HologramPreviewPose());
     }
 
+    void restoreOrder(HologramLibraryClient.DisplaySource prepared, HologramPreviewPose orientation,
+        HologramIsoDeclaration declaration, int[] fixed, boolean voucher) {
+        install(
+            HologramLibraryClient.INSTANCE,
+            prepared,
+            declaration == null ? null : declaration.controller.copy(),
+            orientation);
+        restoredVoucher = voucher;
+        if (declaration != null) HologramIsoStructure.INSTANCE.bind(display, prepared, declaration);
+        if (fixed != null) lock(fixed);
+    }
+
     void installCarriedBlueprint(HologramLibraryClient library, HologramLibraryClient.DisplaySource prepared,
         ItemStack controller) {
         Minecraft mc = Minecraft.getMinecraft();
@@ -522,6 +534,45 @@ final class HologramLocalPlacement {
         lockGeneration++;
     }
 
+    boolean previewMaterials() {
+        return previewMaterials(1, false);
+    }
+
+    /** A material survey captures a pose but never locks the moving ghost or produces a payable submission. */
+    boolean previewMaterials(int copies, boolean voucher) {
+        Minecraft client = Minecraft.getMinecraft();
+        if (copies < 1 || !activeHeld()
+            || submitting
+            || HologramAdjust.INSTANCE.active()
+            || HologramIsoStructure.INSTANCE.active()
+            || !sourceCurrent()
+            || source.nativeReceipt == null
+            || client.currentScreen != null && !HologramFieldScreen.open()
+            || HologramClientMaterialStock.preferencesPending()) return false;
+        NBTTagCompound options = new NBTTagCompound();
+        options.setBoolean("previewOnly", true);
+        options.setBoolean("siteLocked", locked);
+        options.setBoolean("voucherRequested", voucher);
+        options.setInteger("previewCopies", copies);
+        int[] at = presentedAnchor();
+        if (at == null) at = new int[] { (int) Math.floor(client.thePlayer.posX),
+            (int) Math.floor(client.thePlayer.posY), (int) Math.floor(client.thePlayer.posZ) };
+        return openMaterials(client, capture(options, at));
+    }
+
+    private boolean openMaterials(Minecraft client, Submission frozen) {
+        if (frozen == null) return false;
+        try {
+            HologramFieldScreen.review(
+                () -> new HologramLibraryMaterialReviewScreen(this, library, frozen, client)
+                    .openFrom(client.currentScreen));
+            return client.currentScreen instanceof HologramLibraryMaterialReviewScreen;
+        } catch (RuntimeException failure) {
+            HologramClient.selectionNotice("未打开本地材料窗口，请返回预览重试。");
+            return false;
+        }
+    }
+
     void use(boolean shift) {
         if (!activeHeld() || submitting || HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active())
             return;
@@ -545,15 +596,9 @@ final class HologramLocalPlacement {
         } else {
             Minecraft client = Minecraft.getMinecraft();
             if (client.currentScreen != null && !HologramFieldScreen.open()) return;
-            Submission frozen = freeze(reviewOptions());
-            if (frozen == null) return;
-            try {
-                HologramFieldScreen.review(
-                    () -> new HologramLibraryMaterialReviewScreen(this, library, frozen, client)
-                        .openFrom(client.currentScreen));
-            } catch (RuntimeException failure) {
-                HologramClient.selectionNotice("未打开本地材料窗口，请返回预览重试。");
-            }
+            var options = reviewOptions();
+            if (restoredVoucher) options.setBoolean("voucherRequested", true);
+            if (openMaterials(client, freeze(options))) restoredVoucher = false;
         }
     }
 
@@ -690,7 +735,8 @@ final class HologramLocalPlacement {
     }
 
     void stopped(Submission submission, Ticket ticket, boolean cancelled) {
-        if (ticket != null && transport(submission) == ticket) finish(submission, cancelled);
+        if (ticket != null && transport(submission) == ticket)
+            finish(submission, cancelled && !HologramConflictDialog.declined(ticket.request()));
     }
 
     private boolean takeSettlement(Submission submission) {
@@ -777,8 +823,11 @@ final class HologramLocalPlacement {
     Submission freeze(NBTTagCompound options) {
         if (HologramClientMaterialStock.preferencesPending()) return null;
         if (submitting || !active() || !locked || anchor == null || !currentContext()) return null;
+        return capture(options, anchor);
+    }
+
+    private Submission capture(NBTTagCompound options, int[] at) {
         NBTTagCompound request = (NBTTagCompound) options.copy();
-        int[] at = anchor;
         request.setInteger("x", at[0]);
         request.setInteger("y", at[1]);
         request.setInteger("z", at[2]);
@@ -810,7 +859,15 @@ final class HologramLocalPlacement {
         }
 
         boolean current(HologramLocalPlacement owner, Minecraft client) {
-            return owns(owner) && owner.locked && validContext(owner, client);
+            return !intent.getBoolean("previewOnly") && owns(owner) && owner.locked && validContext(owner, client);
+        }
+
+        boolean reviewCurrent(HologramLocalPlacement owner, Minecraft client) {
+            return intent.getBoolean("previewOnly")
+                ? owns(owner) && validContext(owner, client)
+                    && owner.sourceCurrent()
+                    && owner.locked == intent.getBoolean("siteLocked")
+                : current(owner, client);
         }
 
         // An accepted click can precede file preparation. Only its original ticket can send after dismissal.
@@ -880,6 +937,7 @@ final class HologramLocalPlacement {
 
     private void releasePreview() {
         completed = 0;
+        restoredVoucher = false;
         parked = queuedReview = locked = false;
         queue.setOthers(java.util.Collections.emptyList());
         if (display != null) HologramRenderer.releaseWorldFor(display);

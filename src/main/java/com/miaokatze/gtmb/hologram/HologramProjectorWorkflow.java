@@ -22,7 +22,7 @@ final class HologramProjectorWorkflow {
         }
         if (previous != null && previous.player == player
             && !previous.cancelled
-            && (previous.job == 1 || previous.job == 2 || HologramAeCraftingOrders.active(player))
+            && (previous.job == 1 || previous.job == 2)
             && HologramSessionPolicy.jobValid(previous)) {
             openAir(player);
             return;
@@ -100,16 +100,6 @@ final class HologramProjectorWorkflow {
         if (previous == null) {
             previous = HologramEditorWorkspaceRegistry.availableBlueprint(player);
             if (previous != null) HologramWorkspace.activate(player.getUniqueID(), previous);
-        }
-        if (previous != null && previous.player == player
-            && !previous.cancelled
-            && HologramAeCraftingOrders.active(player)
-            && HologramSessionPolicy.jobValid(previous)) {
-            previous.open = true;
-            previous.settingsOnly = false;
-            previous.openPurpose = "placementReview";
-            HologramSnapshots.sendUi(previous);
-            return;
         }
         if (openPlacementReview(previous, player)) return;
         if (previous != null && previous.player == player
@@ -213,10 +203,7 @@ final class HologramProjectorWorkflow {
             s.cancelled = false;
             return s;
         }
-        if (s == null || s.player != player
-            || s.cancelled
-            || !(HologramAeCraftingOrders.active(player) ? HologramSessionPolicy.jobValid(s)
-                : HologramSessionPolicy.tickValid(s))) {
+        if (s == null || s.player != player || s.cancelled || !HologramSessionPolicy.tickValid(s)) {
             if (s != null) HologramWorkspace.clearAreaSelection(s);
             s = HologramWorkspace.create(
                 player,
@@ -236,7 +223,7 @@ final class HologramProjectorWorkflow {
         HologramSession s = HologramWorkspace.find(player.getUniqueID());
         if (s != null && s.player == player
             && !s.cancelled
-            && (s.job == 1 || s.job == 2 || HologramAeCraftingOrders.active(player))
+            && (s.job == 1 || s.job == 2)
             && HologramSessionPolicy.jobValid(s)) {
             openAir(player);
             return;

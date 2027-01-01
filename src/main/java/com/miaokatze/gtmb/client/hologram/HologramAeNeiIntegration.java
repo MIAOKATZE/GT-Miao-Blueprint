@@ -28,7 +28,7 @@ final class HologramAeNeiIntegration extends INEIGuiAdapter {
 
     @Override
     public VisiblityData modifyVisiblity(GuiContainer gui, VisiblityData visibility) {
-        if (HologramAeContainerScreen.from(gui) != null) {
+        if (readOnly(gui)) {
             visibility.showUtilityButtons = false;
             visibility.showStateButtons = false;
             visibility.showSubsetDropdown = false;
@@ -39,11 +39,17 @@ final class HologramAeNeiIntegration extends INEIGuiAdapter {
 
     @Override
     public Iterable<Integer> getItemSpawnSlots(GuiContainer gui, ItemStack stack) {
-        return HologramAeContainerScreen.from(gui) != null ? Collections.emptyList() : null;
+        return readOnly(gui) ? Collections.emptyList() : null;
+    }
+
+    private static boolean readOnly(GuiContainer gui) {
+        return HologramAeContainerScreen.from(gui) != null || HologramControllerSampleScreen.from(gui) != null;
     }
 
     @Override
     public boolean handleDragNDrop(GuiContainer gui, int x, int y, ItemStack dragged, int button) {
+        var picker = HologramControllerSampleScreen.from(gui);
+        if (picker != null) return picker.acceptDrop(x, y, dragged, button);
         return HologramAeContainerScreen.from(gui) != null && HologramAeContainerScreen.from(gui)
             .acceptDrop(x, y, dragged == null ? null : dragged.copy(), button);
     }

@@ -249,7 +249,6 @@ final class HologramWorkspace {
     static void retireFieldProjection(HologramSession projection, String reason) {
         HologramNativeCompactStart.cancel(projection);
         HologramNativeReadyPlacement.cancel(projection);
-        HologramAeCraftingOrders.cancelForSession(projection, "现场已失效，AE 缺料订单已取消");
         if (projection.job == 1 || projection.job == 2) {
             projection.job = 4;
             projection.phase = "STOPPED";
@@ -322,7 +321,6 @@ final class HologramWorkspace {
         return session.job != 1 && session.job != 2
             && !session.capturePending
             && session.blueprintSaveReceipt.isEmpty()
-            && !HologramAeCraftingOrders.active(session.player)
             && !HologramDemolition.active(session.player);
     }
 

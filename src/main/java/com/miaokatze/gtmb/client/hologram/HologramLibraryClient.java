@@ -2803,6 +2803,11 @@ final class HologramLibraryClient {
                 .equals(libraryActor);
     }
 
+    boolean orderWorldReady(Minecraft mc) {
+        // tick() retires the old world's preview first. Restoring before that barrier would immediately erase it.
+        return libraryConnectionCurrent(mc) && mc.thePlayer.dimension == libraryDimension;
+    }
+
     private void tickBrowsePreview(long nanos) {
         if (displayPreparing == null || displayIndex != null) return;
         try {
@@ -3028,23 +3033,7 @@ final class HologramLibraryClient {
             boolean handedOff = false;
             try {
                 HologramState state = nativeDisplayModel(definition, tempId, receipt, index, live);
-                String stamp = nativePairStamp(receipt);
-                DisplaySource source = new DisplaySource(
-                    "carried:" + tempId,
-                    stamp,
-                    null,
-                    null,
-                    tempId,
-                    "",
-                    receipt.physicalHash,
-                    receipt.physicalHash,
-                    null,
-                    true,
-                    receipt);
-                source.temporary = true;
-                source.state = state;
-                source.nativeVersion = NativeBlueprintPairStore.watchTemporary(receipt);
-                DisplaySource readySource = source;
+                DisplaySource readySource = transientSource(receipt, state);
                 var changed = replacement == null || state.nativeViewport == null ? null
                     : state.nativeViewport.changedSections(replacement.expected.display().nativeViewport);
                 main(() -> {
@@ -3095,7 +3084,27 @@ final class HologramLibraryClient {
         }, true, busy -> onFailure.accept("蓝图保存队列繁忙，请稍后重试"));
     }
 
-    private static void discardCarriedTemporary(NativeBlueprintPairStore.Receipt receipt) {
+    static DisplaySource transientSource(NativeBlueprintPairStore.Receipt receipt, HologramState state)
+        throws IOException {
+        var source = new DisplaySource(
+            "carried:" + receipt.logicalId,
+            nativePairStamp(receipt),
+            null,
+            null,
+            receipt.logicalId,
+            "",
+            receipt.physicalHash,
+            receipt.physicalHash,
+            null,
+            true,
+            receipt);
+        source.temporary = true;
+        source.state = state;
+        source.nativeVersion = NativeBlueprintPairStore.watchTemporary(receipt);
+        return source;
+    }
+
+    static void discardCarriedTemporary(NativeBlueprintPairStore.Receipt receipt) {
         for (var path : new java.nio.file.Path[] { receipt.source, receipt.png }) try {
             java.nio.file.Files.deleteIfExists(path);
         } catch (IOException | SecurityException ignored) {}
@@ -3110,6 +3119,10 @@ final class HologramLibraryClient {
 
     void projectedWork(Job job, java.util.function.Consumer<Exception> failure) {
         work(job, failure);
+    }
+
+    void orderWork(Job job, java.util.function.Consumer<Exception> failure) {
+        enqueueWork(job, true, failure);
     }
 
     void projectedMain(Runnable action) {

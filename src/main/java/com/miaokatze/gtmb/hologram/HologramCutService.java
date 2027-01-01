@@ -226,16 +226,10 @@ public final class HologramCutService {
                 }
                 EntityPlayerMP player = endpoint.player;
                 String action = copy.getString("action");
-                boolean demolitionControl = "demolitionStatus".equals(action) || "demolitionCancel".equals(action);
-                if (HologramAeCraftingOrders.active(player) && !"list".equals(action) && !demolitionControl
-                    || HologramDemolition.active(player) && !HologramDemolitionProtocol.handles(action)) {
+                if (HologramDemolition.active(player) && !HologramDemolitionProtocol.handles(action)) {
                     NBTTagCompound busy = reply(copy);
-                    busy.setString(
-                        "code",
-                        HologramDemolition.active(player) ? "demolition_busy" : "material_order_busy");
-                    busy.setString(
-                        "message",
-                        HologramDemolition.active(player) ? "拆除正在进行，请等待完成或按 Esc 取消" : "AE 缺料订单正在后台处理；请先等待完成或取消订单");
+                    busy.setString("code", "demolition_busy");
+                    busy.setString("message", "拆除正在进行，请等待完成或按 Esc 取消");
                     HologramNetwork.sendCutState(endpoint, busy);
                     return;
                 }

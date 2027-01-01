@@ -59,9 +59,8 @@ final class HologramNativeTargetReview {
                         : projectorOr("native.ui.calculated_from_the_complete_target", "按当前完整目标核算"));
             }
         } else exchanges = turns = unchanged = removals = unknown = conflicts = 0;
-        blocker = !targetOnly && conflicts > 0
-            ? operation == Operation.REPLACE ? projectorOr("native.replace.conflicts", "请先清理挡住目标的 %1$s 格方块。", conflicts)
-                : projectorOr("native.ui.build_conflicts", "建造目标与现场有 %1$s 格冲突；建造不会拆除或替换已有方块。", conflicts)
+        blocker = !targetOnly && conflicts > 0 && operation == Operation.REPLACE
+            ? projectorOr("native.replace.conflicts", "请先清理挡住目标的 %1$s 格方块。", conflicts)
             : "";
     }
 
@@ -128,6 +127,7 @@ final class HologramNativeTargetReview {
         if (unknown > 0)
             summary += " " + unknown + (" " + projectorOr("native.ui.cells_have_not_been_calculated", "格尚未核算。"));
         if (!blocker.isEmpty()) summary += " " + blocker;
+        else if (conflicts > 0) summary += " " + projectorOr("conflict.review", "有 %1$s 格冲突，施工前将另行确认。", conflicts);
         return summary
             + (" " + projectorOr("native.ui.the_server_verifies_payment_recovery_and_protection", "核对本次用料和可回收的部件。"));
     }

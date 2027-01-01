@@ -57,6 +57,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private final Block controllerBlock;
     private final int controllerMeta;
     private final int controllerId;
+    private final ItemStack carriedController;
     private final ExtendedFacing facing;
     private final String title;
     private final String session, generation;
@@ -125,13 +126,14 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     private HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
         NBTTagCompound settings, String session, ExtendedFacing detachedFacing, NBTTagCompound siteObservation) {
-        this(tile, dimension, side, tool, settings, session, detachedFacing, siteObservation, false);
+        this(tile, dimension, side, tool, settings, session, detachedFacing, siteObservation, null);
     }
 
     private HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
         NBTTagCompound settings, String session, ExtendedFacing detachedFacing, NBTTagCompound siteObservation,
-        boolean carriedController) {
+        ItemStack carriedController) {
         this.tile = tile;
+        this.carriedController = carriedController == null ? null : carriedController.copy();
         this.world = tile.getWorldObj();
         this.dimension = dimension;
         this.x = tile.xCoord;
@@ -146,7 +148,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         controllerBlock = world == null || !world.blockExists(x, y, z) ? Blocks.air : world.getBlock(x, y, z);
         controllerMeta = controllerBlock == Blocks.air ? 0 : world.getBlockMetadata(x, y, z);
         controllerId = tile instanceof IGregTechTileEntity gt ? gt.getMetaTileID() : -1;
-        nativeWorkflow = (!alreadyDetached || carriedController) && controllerId >= 0
+        nativeWorkflow = (!alreadyDetached || carriedController != null) && controllerId >= 0
             && HologramStructureDiscovery.constructable(
                 tile,
                 liveContext,
@@ -175,12 +177,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     /** A file-owned controller uses the same preview execution and coordinate conversion as a live target. */
     static HologramLocalControllerCapture forBlueprint(Block block, int meta, int id, String sourceClass,
         ExtendedFacing orientation, NBTTagCompound controllerState, NBTTagCompound settings) throws IOException {
-        return detached(block, meta, id, sourceClass, orientation, controllerState, settings, false);
+        return detached(block, meta, id, sourceClass, orientation, controllerState, settings, null);
     }
 
     static HologramLocalControllerCapture detached(Block block, int meta, int id, String sourceClass,
-        ExtendedFacing orientation, NBTTagCompound controllerState, NBTTagCompound settings, boolean carriedController)
-        throws IOException {
+        ExtendedFacing orientation, NBTTagCompound controllerState, NBTTagCompound settings,
+        ItemStack carriedController) throws IOException {
         if (block == null || block == Blocks.air || id >= GregTechAPI.METATILEENTITIES.length)
             throw new IOException("来源控制器未注册");
         Object prototype = id < 0 ? null : GregTechAPI.METATILEENTITIES[id];
@@ -232,7 +234,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         IAlignment alignment = alignment(copy, HologramStructureDiscovery.context(copy));
         if (alignment != null && alignment.getExtendedFacing() != orientation
             && !alignment.checkedSetExtendedFacing(orientation)) throw new IOException("无法恢复来源控制器的朝向");
-        if (carriedController && id >= 0 && controllerState != null) {
+        if (carriedController != null && id >= 0 && controllerState != null) {
             settings.setTag("siteControllerConfiguration", HologramNativeConfiguration.captureForStructure(copy));
         }
         return new HologramLocalControllerCapture(
@@ -372,6 +374,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 targetCellCount,
                 (System.nanoTime() - openedAt) / 1_000_000L);
         }
+        // The carried blueprint places the selected item too. Its visual anchor has no item NBT.
+        if (materialDelta != null && carriedController != null && previewAnchor != null)
+            materialDelta.addCarriedController(carriedController);
         executionDemand = materialDelta == null ? null : materialDelta.seal();
         return new HologramControllerTarget.Projection(metadata, targetCells, null, null, executionDemand);
     }
@@ -478,7 +483,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             if (rows != null) throw new IllegalStateException("Local controller capture needs full rows");
             if (targetCells == null) {
                 targetCells = indexedTargetRows == null ? new ArrayList<>() : indexedTargetRows;
-                if (nativeWorkflow && formedPieces == null) materialDelta = new HologramNativeMaterialDelta.Builder();
+                if ((nativeWorkflow || carriedController != null) && formedPieces == null)
+                    materialDelta = new HologramNativeMaterialDelta.Builder();
                 if (!nativeWorkflow && !alreadyDetached && world.isRemote)
                     presetIndex = new HologramNativePresetIndex(liveContext);
             }

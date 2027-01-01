@@ -519,6 +519,8 @@ final class HologramNetworkBindings {
     static final class State {
 
         private final Map<String, Selection> selected = new LinkedHashMap<>();
+        // Even synchronization on a copied quantum terminal can dirty the player's inventory.
+        boolean quoteOnly;
 
         boolean holds(String group) {
             return selected.containsKey(group);
@@ -532,7 +534,7 @@ final class HologramNetworkBindings {
             if (!group.matches("q[1-9][0-9]{0,5}") || slot < 0 || slot >= player.inventory.mainInventory.length)
                 throw new IOException("量子终端的背包槽位无效，请重新选择该类群使用的终端");
             ItemStack stack = player.inventory.mainInventory[slot];
-            anchor(player, stack);
+            anchor(player, stack, !quoteOnly);
             selected.put(group, new Selection(slot, stack));
         }
 
@@ -545,8 +547,10 @@ final class HologramNetworkBindings {
             if (HologramGtswnQuantumAccess.modern() && terminal(live) && terminal(selection.stack)) {
                 validateTerminalFields(live);
                 validateTerminalFields(selection.stack);
-                HologramGtswnQuantumAccess.synchronize(player, live);
-                HologramGtswnQuantumAccess.synchronize(player, selection.stack);
+                if (!quoteOnly) {
+                    HologramGtswnQuantumAccess.synchronize(player, live);
+                    HologramGtswnQuantumAccess.synchronize(player, selection.stack);
+                }
             }
             if (!live.hasTagCompound() || !live.getTagCompound()
                 .getBoolean("QT_Bound")
@@ -558,7 +562,7 @@ final class HologramNetworkBindings {
                         selection.stack.getTagCompound()
                             .getString("QT_AnchorGeneration")))
                 throw new IOException("所选量子终端的目标网络已变化，请重新为该类群选择终端");
-            return anchor(player, live); // Recheck only the selected network and structural availability.
+            return anchor(player, live, !quoteOnly); // Recheck the selected network and structural availability.
         }
     }
 
@@ -616,10 +620,15 @@ final class HologramNetworkBindings {
 
     /** A real bound terminal chooses a target network; security credentials never enter this projection. */
     private static NBTTagCompound anchor(EntityPlayerMP player, ItemStack stack) throws IOException {
+        return anchor(player, stack, true);
+    }
+
+    private static NBTTagCompound anchor(EntityPlayerMP player, ItemStack stack, boolean synchronize)
+        throws IOException {
         if (!carrier(stack) || stack.stackSize <= 0 || !stack.hasTagCompound())
             throw new IOException("请选择背包中已绑定目标网络的真实量子终端");
         validateTerminalFields(stack);
-        if (HologramGtswnQuantumAccess.modern()) {
+        if (synchronize && HologramGtswnQuantumAccess.modern()) {
             HologramGtswnQuantumAccess.synchronize(player, stack);
         }
         NBTTagCompound tag = stack.getTagCompound();

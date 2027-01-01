@@ -91,6 +91,18 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         if (live != null) live.tick();
     }
 
+    /** A quote may borrow the authenticated preview only until a placement begins or the source is retired. */
+    static HologramNativeLocalConstruction.Prepared preview(HologramWorkspace.ActionEndpoint endpoint, UUID request,
+        String sha) {
+        var active = live == null ? null : live.requests.get(endpoint.actor);
+        return active != null && active.ep == endpoint
+            && !active.retired
+            && active.begin == null
+            && active.source.id.equals(request)
+            && sha.equals(active.source.sha)
+            && toolCurrent(endpoint, active.source) ? active.prepared : null;
+    }
+
     /** Admin changes operate on the active world only; directory traversal stays on the cache I/O worker. */
     static void configChanged(HologramServerLibrary origin, int limit) {
         ServerTaskScheduler.scheduleServerTask(() -> {

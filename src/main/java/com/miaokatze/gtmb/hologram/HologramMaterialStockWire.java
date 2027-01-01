@@ -30,6 +30,11 @@ public final class HologramMaterialStockWire {
 
     public static boolean request(long id, String tool, int slot, int dimension, int sources, String operation,
         NBTTagList items, String order) {
+        return request(id, tool, slot, dimension, sources, operation, items, order, null, null);
+    }
+
+    public static boolean request(long id, String tool, int slot, int dimension, int sources, String operation,
+        NBTTagList items, String order, NBTTagCompound projection, NBTTagCompound snapshot) {
         if (id <= 0 || items.tagCount() > MAX_ROWS) return false;
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString("action", "serverRules");
@@ -42,17 +47,25 @@ public final class HologramMaterialStockWire {
         tag.setString("operation", operation);
         tag.setTag("items", items.copy());
         tag.setString("order", order);
+        if (projection != null) tag.setTag("projection", projection);
+        if (snapshot != null) tag.setTag("snapshot", snapshot);
         return HologramNetwork.sendStockNativeAction(tag);
     }
 
     static boolean valid(NBTTagCompound tag) {
         if (tag == null || tag.func_150296_c()
-            .size() != 10
+            .size() != 10 + (tag.hasKey("projection", 10) ? 1 : 0) + (tag.hasKey("snapshot", 10) ? 1 : 0)
+            || !tag.hasKey(MARKER, 3)
             || tag.getInteger(MARKER) != 1
+            || !tag.hasKey("order", 8)
+            || !tag.hasKey("operation", 8)
+            || !tag.hasKey("tool", 8)
             || !"serverRules".equals(tag.getString("action"))
             || !tag.hasKey("id", 4)
             || tag.getLong("id") <= 0
             || !tag.hasKey("items", 9)
+            || ((NBTTagList) tag.getTag("items")).tagCount() != tag.getTagList("items", 10)
+                .tagCount()
             || tag.getTagList("items", 10)
                 .tagCount() > MAX_ROWS
             || !tag.hasKey("slot", 3)
@@ -68,6 +81,14 @@ public final class HologramMaterialStockWire {
         } catch (IllegalArgumentException invalid) {
             return false;
         }
+        if (tag.hasKey("snapshot") && (!"order".equals(tag.getString("operation"))
+            || !HologramOrderRecovery.valid(tag.getCompoundTag("snapshot")))) return false;
+        if (tag.hasKey("projection")) return HologramProjectionRequests.valid(tag);
+        if (tag.hasKey("snapshot") && (tag.getCompoundTag("snapshot")
+            .getBoolean("previewOnly")
+            || tag.getCompoundTag("snapshot")
+                .getInteger("previewCopies") != 1))
+            return false;
         if (("sources".equals(tag.getString("operation")) || "preferences".equals(tag.getString("operation"))
             || "cancelOrder".equals(tag.getString("operation")))
             && tag.getTagList("items", 10)
@@ -99,10 +120,12 @@ public final class HologramMaterialStockWire {
                 if (tag.getLong("id") <= last.getOrDefault(endpoint, 0L)) return;
                 last.put(endpoint, tag.getLong("id"));
             }
-            NBTTagCompound reply = new NBTTagCompound();
-            reply.setInteger(MARKER, 1);
-            reply.setLong("id", tag.getLong("id"));
+            NBTTagCompound reply = reply(tag);
             try {
+                if (tag.hasKey("projection", 10)) {
+                    HologramProjectionRequests.enqueue(endpoint, tag);
+                    return;
+                }
                 inspect(endpoint, tag, reply);
             } catch (RuntimeException | LinkageError unavailable) {
                 com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Carried material query failed", unavailable);
@@ -112,17 +135,30 @@ public final class HologramMaterialStockWire {
         }));
     }
 
+    static NBTTagCompound reply(NBTTagCompound tag) {
+        NBTTagCompound reply = new NBTTagCompound();
+        reply.setInteger(MARKER, 1);
+        reply.setLong("id", tag.getLong("id"));
+        return reply;
+    }
+
+    static boolean ownsTool(HologramWorkspace.ActionEndpoint endpoint, NBTTagCompound tag) {
+        var player = endpoint.player;
+        var tool = player.getHeldItem();
+        return !player.isDead && player.dimension == tag.getInteger("dimension")
+            && player.inventory.currentItem == tag.getInteger("slot")
+            && ItemNekoHologramProjector.isProjector(tool)
+            && tool.hasTagCompound()
+            && tag.getString("tool")
+                .equals(
+                    tool.getTagCompound()
+                        .getString(HologramSessionKeys.TOOL_ID));
+    }
+
     private static void inspect(HologramWorkspace.ActionEndpoint endpoint, NBTTagCompound tag, NBTTagCompound reply) {
         var player = endpoint.player;
         var tool = player.getHeldItem();
-        if (player.isDead || player.dimension != tag.getInteger("dimension")
-            || player.inventory.currentItem != tag.getInteger("slot")
-            || !ItemNekoHologramProjector.isProjector(tool)
-            || !tool.hasTagCompound()
-            || !tag.getString("tool")
-                .equals(
-                    tool.getTagCompound()
-                        .getString(HologramSessionKeys.TOOL_ID))) {
+        if (!ownsTool(endpoint, tag)) {
             reply.setString("statusKey", "stock.owner_changed");
             return;
         }
@@ -141,14 +177,9 @@ public final class HologramMaterialStockWire {
             return;
         }
         if ("cancelOrder".equals(tag.getString("operation"))) {
-            var current = HologramAeCraftingOrders.snapshot(player);
-            if (!tag.getString("order")
-                .isEmpty() && tag.getString("order")
-                    .equals(current.getString("orderId"))) {
-                HologramAeCraftingOrders.cancel(player, "AE order cancelled by requester");
+            if (HologramAeCraftingOrders.stopPending(player, tag.getString("order"))) {
                 reply.setString("statusKey", "stock.ae_cancelled");
             }
-            reply.setTag("materialOrder", HologramAeCraftingOrders.snapshot(player));
             return; // Stopping an owned order never opens an unavailable material provider.
         }
         var settings = decode(tag.getInteger("sources"));
@@ -158,18 +189,27 @@ public final class HologramMaterialStockWire {
         reply.setTag("rows", quoteItems(items, stock, "stock".equals(operation)));
         if ("order".equals(operation)) {
             if (!settings.me) reply.setString("statusKey", "stock.enable_ae");
-            else {
-                boolean alreadyActive = HologramAeCraftingOrders.active(player);
-                String diagnostic = HologramAeCraftingOrders.submitRequestedItems(player, settings, items);
-                reply.setString(
-                    "statusKey",
-                    HologramAeCraftingOrders.active(player) ? alreadyActive ? "stock.ae_running" : "stock.ae_received"
-                        : "stock.ae_unavailable");
-                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info("AE material order: {}", diagnostic);
-            }
+            else if (!tag.hasKey("snapshot", 10)) reply.setString("statusKey", "stock.snapshot_required");
+            else orderResult(
+                reply,
+                HologramAeCraftingOrders.submitRequestedItems(
+                    player,
+                    settings,
+                    items,
+                    HologramOrderRecovery.context(player, tag.getCompoundTag("snapshot"))));
         }
-        reply.setTag("materialOrder", HologramAeCraftingOrders.snapshot(player));
         reply.setBoolean("stockKnown", true);
+    }
+
+    static void orderResult(NBTTagCompound reply, NBTTagCompound result) {
+        reply.setBoolean("accepted", result.getBoolean("accepted"));
+        reply.setString("orderId", result.getString("orderId"));
+        if (result.getBoolean("accepted")) reply.setString("statusKey", "stock.ae_received");
+        else if (!result.getString("statusKey")
+            .isEmpty()) reply.setString("statusKey", result.getString("statusKey"));
+        else if (!result.getString("status")
+            .isEmpty()) reply.setString("status", result.getString("status"));
+        else reply.setString("statusKey", "stock.ae_unavailable");
     }
 
     /** A manual AE request carries only item identities and desired quantities, never client missing/quote fields. */
@@ -218,6 +258,7 @@ public final class HologramMaterialStockWire {
     }
 
     static void reset() {
+        HologramProjectionRequests.reset();
         pending.clear();
         synchronized (last) {
             last.clear();

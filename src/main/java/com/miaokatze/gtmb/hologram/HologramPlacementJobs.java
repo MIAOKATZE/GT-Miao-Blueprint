@@ -50,7 +50,9 @@ final class HologramPlacementJobs {
         for (int i = 0; i < s.capture.cells.size(); i++) {
             var cell = s.capture.cells.get(i);
             if (!HologramSessionPolicy.ignoredPlacementAir(s, cell, i) && HologramSessionPolicy.inScope(s, cell, i)
-                && (s.mode == 2 || "pending".equals(s.planStatus.get(i)) || "satisfied".equals(s.planStatus.get(i))))
+                && (s.mode == 2 || "pending".equals(s.planStatus.get(i))
+                    || "satisfied".equals(s.planStatus.get(i))
+                    || s.mode == 0 && "blocked".equals(s.planStatus.get(i))))
                 s.work.add(i);
         }
         spatialWorkOrder(s);
@@ -132,7 +134,8 @@ final class HologramPlacementJobs {
         final long revision, started = System.nanoTime();
         int prepared, cursor;
         long skipped;
-        final it.unimi.dsi.fastutil.longs.LongOpenHashSet budgeted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        it.unimi.dsi.fastutil.longs.LongSet budgeted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        private boolean reviewedBudget;
 
         CapturedSource(HologramSession s) {
             this.s = s;
@@ -324,6 +327,14 @@ final class HologramPlacementJobs {
             return prepared == indices.size() && sealDemand(deadline);
         }
 
+        @Override
+        public boolean rewindBuildTargets() {
+            if (operation() != HologramStockNativeWire.Operation.BUILD) return false;
+            cursor = 0;
+            skipped = 0;
+            return true;
+        }
+
         public boolean exhausted() {
             return cursor == indices.size() && (finalAnchor == null || anchorOffered);
         }
@@ -377,12 +388,18 @@ final class HologramPlacementJobs {
                 s.pendingAssetBudget.merge(cost.getKey(), cost.getValue(), Math::addExact);
         }
 
+        @Override
+        public void reviewedAssets(it.unimi.dsi.fastutil.longs.LongSet positions) {
+            budgeted = positions;
+            reviewedBudget = true;
+        }
+
         public void before(HologramConstructionJobs.Target target) throws java.io.IOException {
             if (!startedWriting) {
                 String refusal = HologramPlanPolicy.legacyOperationRefusal(s);
                 if (!refusal.isEmpty()) throw new java.io.IOException(refusal);
             }
-            if (creative || target.prepared == null || target.prepared.assets.isEmpty()) return;
+            if (reviewedBudget || creative || target.prepared == null || target.prepared.assets.isEmpty()) return;
             if (!budgeted.contains(com.gtnewhorizon.gtnhlib.util.CoordinatePacker.pack(target.x, target.y, target.z))
                 && !HologramNativeConstruction.matches(s, target.prepared, target.x, target.y, target.z)) {
                 addBudget(target.x, target.y, target.z, target.prepared);

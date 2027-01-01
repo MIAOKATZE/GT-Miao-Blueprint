@@ -145,6 +145,15 @@ final class HologramDockActions {
         }
     }
 
+    /** A material preview needs the displayed source, even when the pointer has no valid landing position. */
+    static boolean previewMaterials(Context expected) {
+        return (expected == Context.MOVING || expected == Context.LOCKED) && context() == expected
+            && !HologramFieldScreen.emptyDraft()
+            && !HologramIsoStructure.INSTANCE.active()
+            && !HologramAdjust.INSTANCE.active()
+            && HologramLocalPlacement.INSTANCE.previewMaterials();
+    }
+
     static boolean primary(Context expected) {
         if (!canPrimary(expected)) return false;
         switch (expected) {

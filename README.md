@@ -25,7 +25,7 @@ English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY
 
 | Item | Details |
 | --- | --- |
-| **Source version** | [`v1.0.61`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.61) |
+| **Source version** | [`v1.0.62`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.62) |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**, 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Environment** | Client and server |
@@ -38,8 +38,8 @@ English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY
 
 <p align="center">
   <a href="README/items/neko_hologram_projector.webp"><img src="README/items/neko_hologram_projector.webp" height="68" alt="Neko Blueprint Hologram Projector"></a>&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="README/items/decoration_voucher.webp"><img src="README/items/decoration_voucher.webp" height="68" alt="Neko Decoration Voucher"></a><br>
-  <em>Neko Blueprint Hologram Projector · Neko Decoration Voucher</em>
+  <a href="README/items/decoration_voucher.webp"><img src="README/items/decoration_voucher.webp" height="68" alt="Miao Decoration Voucher"></a><br>
+  <em>Neko Blueprint Hologram Projector · Miao Decoration Voucher</em>
 </p>
 
 **GT-Miao-Blueprint (GTMB)** brings multiblock design, factory planning and survival construction into one hologram projector. Its previews compare a plan with the world block by block, from a single Electric Blast Furnace to an entire base.
@@ -85,7 +85,9 @@ Drag or scroll the **blueprint layer ruler** to fade higher layers. Switch to a 
 
 ## Multiblock structures and hatches
 
-The MUI2 workbench lists controllers by category and name and can inspect an installed machine. An in-place projection follows the controller’s position and facing, distinguishes missing blocks from conflicts and unresolved cells, and lists the materials needed for a retrofit.
+Open **Choose structure** to search for available controllers. To plan a machine before you craft its controller, click **NEI**, search for the machine and drag its controller into the slot. The grey **×0** marks a design template. Click **Load structure** to edit channels and hatches. You'll still need the controller and materials to build it.
+
+Hold the projector and **Shift + right-click** an installed controller to inspect the structure in place. The projection follows the controller's facing and shows only missing blocks. Red outlines mark conflicts and purple outlines mark positions the projector cannot yet verify.
 
 <p align="center">
   <a href="README/ui/controller-picker-zh.png"><img src="README/ui/controller-picker-zh.png" width="840" alt="Multiblock controllers"></a><br>
@@ -145,9 +147,36 @@ Filters group hatches and buses by function, including ME input, steam output an
 
 ## Materials and survival construction
 
-- **Supply and crafting** account for items in the player inventory, adjacent containers and the linked ME network. The bill lists shortages and substitutes, with AE2 crafting requests for missing craftable items.
-- **Neko Decoration Vouchers** cover eligible decorative materials. Machines, pipes, fluids and energy still count toward the full cost.
-- **Construction feedback** follows server checks for permissions and materials. Animation starts on acceptance, blocked positions are marked, and the camera stays in place between builds. Transaction records support recovery of materials or stored cuts after interruptions.
+Press **M** in the workbench to choose material sources from your inventory, carried containers and linked ME network. In the placement preview for a structure or blueprint, click **Precheck** to check the current design without starting construction.
+
+| Colour | Meaning |
+| --- | --- |
+| **Red** | Materials are missing. |
+| **Orange** | A Miao Decoration Voucher would cover the shortage. Select it to apply the discount. |
+| **Green** | You have enough materials with the current settings. |
+
+Precheck lets you order materials for multiple copies at once. At placement, you can order only for the current copy. AE2 requests cover craftable shortages and skip items covered by a selected voucher. Keep the voucher in your main inventory when building in Survival. Machines, pipes, fluids and energy still count toward the full cost.
+
+**If placement encounters a conflict**, check the number of blocks to remove and the drop destination. Choose **Remove and build** to dismantle only the conflicting blocks and build automatically once the site is clear. Blocks that only need turning can be rotated in place. A protected or unbreakable block stops the job and the projector shows its location. **Stopping the job won't restore removed blocks. Creative mode discards drops.**
+
+Construction animations start once the server checks permissions and materials and accepts the job. In first person, press **Esc** to hide a projection while a submitted build continues. During demolition, **Esc** cancels the remaining work. If construction stops partway through, the preview stays open so you can inspect the site. Transaction records support recovery of materials or stored cuts after interruptions.
+
+### AE Order Center
+
+The center opens after you place an order. To reopen it in the world, hold the **Neko Blueprint Hologram Projector** and press **O**. You can rebind this key in Controls. The top HUD shows the shortcut and the number of orders awaiting confirmation. Select an order to see crafting progress and material details. The mouse wheel scrolls one row at a time. AE2 keeps crafting when you close the window.
+
+Completed orders stay in **My orders** until you confirm them.
+
+| Action | Result |
+| --- | --- |
+| **Archive** | Moves the order directly to history. |
+| **Recheck** | If you ordered before choosing a site, restore the design and check supplies again. |
+| **Teleport back** | If you chose a site, return near the spot where you ordered. The projection locks back into its original position. Hold the projector and **Shift + right-click** to check materials again. |
+| **Restore** | With teleportation disabled, return to the original dimension yourself. Restore the locked projection without moving your character. |
+
+**Network** is read-only and lets you see other players' GTMB orders on the same ME network. **History** keeps the latest **99** order records and lets you filter by **All**, **Mine** or **Network**. The client you ordered from temporarily stores the projection until confirmation. Archived orders contain no structure data.
+
+By default, Survival players can return for free, even across dimensions. To disable order teleportation, set `B:allowTeleport` to `false` in the `orders` section of `config/gtmb/server-orders.cfg` and restart the server.
 
 ## Text, images and the blueprint library
 
@@ -159,7 +188,7 @@ LittleTiles microblocks turn lettering and pixel art into signs, logos and three
   <em>Text blueprints · Image blueprints</em>
 </p>
 
-The library supports local collections, 3D previews and server sharing. Public exports filter out sensitive coordinates, player identities and private network settings. Stored cuts stay separate in the original save.
+The library supports local collections, 3D previews and server sharing. Click **Open Folder** in the title bar to open this game instance's `MiaoBlueprints` folder. Public exports filter out sensitive coordinates, player identities and private network settings. Stored cuts stay separate in the original save.
 
 ## BetterQuesting
 

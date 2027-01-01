@@ -36,6 +36,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     private final HologramLibraryClient library;
     private final Ticket ticket;
     private final CapturedDescription description;
+    private final HologramProjectionReview projection;
     private HologramMaterialConfirmationDialog dialog;
     private PlainAvailability availability;
     private boolean voucherSelected;
@@ -103,16 +104,31 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         bindGroups = frozen.source().nativeReceipt != null && view != null ? view.bindingGroups
             : java.util.Collections.emptyList();
         ticket = new Ticket(placement, frozen, client, this);
+        voucherSelected = frozen.intent()
+            .getBoolean("voucherRequested");
         availability = library.plainPlacementAvailability(frozen, client);
-        description = frozen.source().nativeReceipt == null
+        projection = frozen.source().nativeReceipt == null ? null
+            : new HologramProjectionReview(frozen, client.thePlayer.getHeldItem(), library);
+        description = projection == null
             ? new CapturedDescription(HologramLibraryMaterialForecast.fromCapture(frozen.source()))
-            : new CapturedDescription(frozen.display(), client.thePlayer.getHeldItem());
+            : null;
+    }
+
+    @Override
+    public HologramProjectionReview projection() {
+        return projection;
     }
 
     @Override
     protected void buildPanel() {
         panel().invisible();
         dialog = new HologramMaterialConfirmationDialog(panel(), this);
+    }
+
+    @Override
+    public boolean doesGuiPauseGame() {
+        // Integrated stock surveys are serviced by the server tick too.
+        return false;
     }
 
     @Override
@@ -129,8 +145,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         }
         if (!ticket.current(client)) returnToWorld(client);
         else {
-            if (description.nativeReview != null)
-                description.nativeReview.tick(client.thePlayer.inventory.mainInventory, ticket.slot);
+            if (projection != null) projection.tick(client, voucherSelected, this::bindingChoices);
             if (dialog != null) dialog.tick(true);
         }
     }
@@ -141,8 +156,10 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         Minecraft client = Minecraft.getMinecraft();
         if (!ticket.current(client)) return null;
         availability = library.plainPlacementAvailability(ticket.frozen, client);
-        LocalFrame frame = description.frame(() -> client.thePlayer.inventory.mainInventory, ticket.slot);
-        return availability == PlainAvailability.READY ? frame
+        LocalFrame frame = projection == null
+            ? description.frame(() -> client.thePlayer.inventory.mainInventory, ticket.slot)
+            : projection.frame();
+        return availability == PlainAvailability.READY || projection != null && projection.preview ? frame
             : new LocalFrame(
                 frame.rows(),
                 frame.scope(),
@@ -155,13 +172,13 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     @Override
     public boolean localOrderAvailable() {
         return submitted == null && ticket.current(Minecraft.getMinecraft())
-            && description.nativeReview != null
-            && description.nativeReview.orderAvailable();
+            && projection != null
+            && projection.canOrder();
     }
 
     @Override
     public String localOrderLabel() {
-        return description.nativeReview == null ? "AE" : description.nativeReview.orderLabel();
+        return projectorOr("stock.order_ae", "AE 缺料下单");
     }
 
     @Override
@@ -172,6 +189,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public boolean localSubmitAvailable() {
+        if (projection != null && (projection.preview || projection.ordering())) return false;
         if (submitted == null) return ticket.current(Minecraft.getMinecraft()) && localSubmitBlocker().isEmpty();
         return HologramBackgroundTasks.ownedPlacementContinuing(placement.transport(submitted))
             && HologramBackgroundTasks.canCancel();
@@ -179,11 +197,13 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public boolean localVoucherAvailable() {
+        if (projection != null && projection.ordering()) return false;
         return voucherSelected ? ticket.current(Minecraft.getMinecraft()) : localVoucherBlocker().isEmpty();
     }
 
     @Override
     public String localSubmitBlocker() {
+        if (projection != null && projection.preview) return projectorOr("stock.preview_title", "提前核对材料");
         var view = ticket.frozen.display().nativeViewport;
         if (availability == PlainAvailability.VERSION && view != null && !view.placementFailure.isEmpty())
             return HologramNativeUiText.reason(view.placementFailure);
@@ -206,7 +226,10 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         boolean enabled = client.isIntegratedServerRunning() ? HologramDecorationVoucher.enabled()
             : !config.hasKey("nativeDecorationVoucher", 1) || config.getBoolean("nativeDecorationVoucher");
         if (!enabled) return projectorOr("library.review.disabled", "服务器已停用装饰券");
-        return description.nativeReview != null && description.nativeReview.hasVoucherDemand() ? ""
+        var quote = projection == null ? null : projection.quote();
+        if (quote == null) return projectorOr("stock.checking", "正在核对投影和库存…");
+        if (!quote.getBoolean("voucherEnabled")) return projectorOr("library.review.disabled", "服务器已停用装饰券");
+        return quote.getBoolean("voucherEligible") ? ""
             : projectorOr("native.ui.this_request_has_no_eligible_building_material", "本次没有可抵扣的建筑材料需求。");
     }
 
@@ -254,6 +277,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public void localAction(LocalAction action) {
+        if (projection != null && projection.preview && action == LocalAction.SUBMIT) return;
         long clicked = action == LocalAction.SUBMIT ? HologramPlacementTiming.clickNanos() : 0;
         deferAction(() -> {
             Minecraft client = Minecraft.getMinecraft();
@@ -263,21 +287,23 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                 return;
             }
             if (action == LocalAction.BACK) returnToWorld(client);
+            else if (projection != null && projection.ordering()) return;
             else if (action == LocalAction.BIND_GROUP && hasBindingChoices() && ticket.current(client))
                 groupCursor = (groupCursor + 1) % (bindGroups.size() + 1);
-            else if (action == LocalAction.BIND_SLOT && hasBindingChoices() && ticket.current(client))
+            else if (action == LocalAction.BIND_SLOT && hasBindingChoices() && ticket.current(client)) {
                 nextTerminal(client.thePlayer.inventory.mainInventory);
-            else if (action == LocalAction.VOUCHER) {
-                if (localVoucherAvailable()) {
+                if (projection != null) projection.refresh();
+            } else if (action == LocalAction.VOUCHER) {
+                if (projection != null && localVoucherAvailable()) {
                     voucherSelected = !voucherSelected;
-                    description.nativeReview.setVoucherSelected(voucherSelected);
+                    projection.refresh();
                 }
             } else if (action == LocalAction.ORDER) {
-                if (ticket.current(client) && description.nativeReview != null) description.nativeReview.order();
+                if (localOrderAvailable()) projection.order(() -> ticket.current(client));
             } else if (action == LocalAction.REFRESH) {
-                if (ticket.current(client))
-                    description.refresh(() -> client.thePlayer.inventory.mainInventory, ticket.slot);
-                if (description.nativeReview != null) description.nativeReview.refreshSources();
+                if (!ticket.current(client)) return;
+                if (projection != null) projection.refreshSource();
+                else description.refresh(() -> client.thePlayer.inventory.mainInventory, ticket.slot);
             } else if (action == LocalAction.SUBMIT && ticket.current(client)) {
                 try (var ignored = HologramPlacementTiming.clientClick(clicked)) {
                     availability = library.plainPlacementAvailability(ticket.frozen, client);
@@ -328,8 +354,11 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     protected boolean muiKeyBefore(char character, int key) {
-        if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E) localAction(LocalAction.BACK);
-        return true;
+        if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E) {
+            localAction(LocalAction.BACK);
+            return true;
+        }
+        return projection == null || !projection.preview || projection.ordering();
     }
 
     static void closeSubmitted(Minecraft client, Submission source) {
@@ -346,14 +375,14 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     public void onGuiClosed() {
         ticket.retire();
         placement.reviewClosed(ticket.frozen);
-        if (description.nativeReview != null) description.nativeReview.close();
+        if (projection != null) projection.close();
     }
 
     @Override
     protected void onMuiClose() {
         ticket.retire();
         placement.reviewClosed(ticket.frozen);
-        if (description.nativeReview != null) description.nativeReview.close();
+        if (projection != null) projection.close();
     }
 
     /** The frozen source projection survives local stock refresh; only an owned sample reads slots. */
@@ -464,7 +493,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             return !retired && client != null
                 && client.currentScreen == owner
                 && !placement.submitting()
-                && frozen.current(placement, client)
+                && frozen.reviewCurrent(placement, client)
                 && !client.thePlayer.isDead
                 && client.thePlayer.capabilities.isCreativeMode == creative
                 && ItemNekoHologramProjector.isProjector(tool)
@@ -478,7 +507,8 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         }
 
         Submission consume(Minecraft client) {
-            boolean usable = current(client);
+            boolean usable = current(client) && !frozen.intent()
+                .getBoolean("previewOnly");
             // A rejected deferred click cannot be retried by restoring the previous slot or screen.
             retire();
             return usable ? frozen : null;

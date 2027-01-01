@@ -37,6 +37,19 @@ public record HologramCarriedController(Block block, int metadata, int metaTileI
         return new Resolver().resolve(sample) != null;
     }
 
+    /** A catalogue icon describes a machine type. Never import item payloads, seals or quantities from the viewer. */
+    public static ItemStack template(ItemStack sample) {
+        if (sample == null || !(sample.getItem() instanceof ItemBlock)) return null;
+        try {
+            int damage = sample.getItemDamage();
+            if (damage < 0 || damage == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) return null;
+            ItemStack identity = new ItemStack(sample.getItem(), 1, damage);
+            return supportsLocal(identity) ? identity : null;
+        } catch (RuntimeException | LinkageError unsupported) {
+            return null;
+        }
+    }
+
     /**
      * StructureLib indexes external declarations by tile class, without a reverse item registration.
      * Only adapters that require an exact input use this incremental server-registry index.
@@ -194,6 +207,6 @@ public record HologramCarriedController(Block block, int metadata, int metaTileI
         int placedMetadata = HologramCutTransformMetadata.horizontalController(block) ? facing.getDirection()
             .ordinal() : metadata;
         return HologramLocalControllerCapture
-            .detached(block, placedMetadata, metaTileId, sourceClass, facing, state, settings, true);
+            .detached(block, placedMetadata, metaTileId, sourceClass, facing, state, settings, sample);
     }
 }

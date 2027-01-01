@@ -831,6 +831,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     boolean keepsGui(GuiScreen screen) {
         return screen instanceof HologramSettingsScreen || screen instanceof HologramIsoMaterialReviewScreen
             || screen instanceof HologramLibraryMaterialReviewScreen
+            || screen instanceof HologramConflictDialog
             || screen instanceof HologramQuickControllerScreen
             || screen instanceof HologramPlacementLoadingScreen
             || screen instanceof HologramScreen

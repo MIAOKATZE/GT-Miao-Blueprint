@@ -138,7 +138,7 @@ final class HologramPlanPolicy {
         if (c.anchor) return "始终保留控制器锚点";
         String declarationProtection = HologramSourcePolicy.protectionReason(s, c, index);
         if (declarationProtection != null) return declarationProtection;
-        if ("blocked".equals(c.status)) return "结构占位被遮挡，建造不会替换旧方块，请清空后重试";
+        if ("blocked".equals(c.status)) return "放置位置有冲突，施工前将另行确认。";
         if (s.mode == 1 && (!s.replacementReady || !HologramCellPolicy.originalMember(s, c)))
             return "替换仅限已完整构建的原结构位置；新增位置与声明空气保持现场";
         if (s.mode == 1 && HologramCellPolicy.orientationOnly(s, c, index)) return "仅调整现有仓室朝向，不拆除、不扣材料";
@@ -224,6 +224,14 @@ final class HologramPlanPolicy {
         return 1;
     }
 
+    /** Keep the initial, sliced and incremental quotes consistent with an occupied BUILD footprint. */
+    static boolean needsMaterials(HologramSession s, HologramCapture.Cell cell, int index) {
+        return "pending".equals(cell.status) || s.mode == 0 && "blocked".equals(cell.status)
+            && HologramConflictWire.sender != null
+            && !HologramCellPolicy.requiredNativeAir(s, cell, index)
+            && !HologramCellPolicy.orientationOnly(s, cell, index);
+    }
+
     static boolean constructionAllowed(HologramSession s) {
         String operationRefusal = legacyOperationRefusal(s);
         if (!operationRefusal.isEmpty()) {
@@ -249,6 +257,8 @@ final class HologramPlanPolicy {
             s.status = "替换需要绑定真实控制器且原结构完整构建，请先建造或重新扫描";
             return false;
         }
+        // The replayable BUILD source now surveys the exact selected targets before the first payment or edit.
+        if (HologramConflictWire.sender != null) return true;
         int blocked = 0;
         if (s.mode == 0) {
             HologramPlanClassifier classifier = new HologramPlanClassifier(s);

@@ -367,15 +367,15 @@ final class HologramLocalMaterialReview {
     }
 
     boolean orderAvailable() {
-        return ready() && (sourceSettings().me || stock.ordering()) && stock.ready();
+        return ready() && sourceSettings().me && stock.ready();
     }
 
     String orderLabel() {
         return stock.orderLabel();
     }
 
-    void order() {
-        if (orderAvailable()) stock.order(theory, sourceSettings());
+    void order(HologramOrderSnapshot.Source source, java.util.function.BooleanSupplier current) {
+        if (orderAvailable()) stock.order(theory, sourceSettings(), source, current);
     }
 
     String sourceNotice() {

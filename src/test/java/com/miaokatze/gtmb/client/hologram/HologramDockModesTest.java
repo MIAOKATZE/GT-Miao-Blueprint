@@ -44,6 +44,49 @@ class HologramDockModesTest {
     }
 
     @Test
+    void precheckUsesTheCurrentProjectionOnceWithoutRequiringALandingPosition() {
+        Object projection = new Object();
+        var face = new HologramDockFace();
+        for (var context : HologramDockActions.Context.values()) {
+            face.context = context.name();
+            face.canRotate = context.canRotate();
+            face.adjustable = face.canUnlock = context == HologramDockActions.Context.LOCKED;
+            boolean preview = face.adjustable || context == HologramDockActions.Context.MOVING;
+            assertEquals(preview, face.enabled(Action.PREVIEW_MATERIALS));
+            if (!preview) continue;
+            assertFalse(face.enabled(Action.PRIMARY));
+            assertEquals(face.adjustable ? 165 : 144, face.height());
+            assertEquals(Action.PRIMARY, face.hit(72, 125));
+            assertEquals(Action.NONE, face.hit(87, 125));
+            assertEquals(Action.PREVIEW_MATERIALS, face.hit(88, 125));
+            assertEquals(Action.PREVIEW_MATERIALS, face.hit(136, 125));
+            assertEquals(Action.NONE, face.hit(137, 125));
+            face.pressed = Action.PREVIEW_MATERIALS;
+            assertTrue(face.consumeClick(face.hit(105, 125), projection, projection));
+            assertFalse(face.consumeClick(face.hit(105, 125), projection, projection));
+            face.pressed = Action.PREVIEW_MATERIALS;
+            assertFalse(face.consumeClick(face.hit(105, 125), projection, new Object()));
+            face.pressed = Action.PREVIEW_MATERIALS;
+            assertFalse(face.consumeClick(face.hit(72, 125), projection, projection));
+        }
+    }
+
+    @Test
+    void precheckDoesNotReadPendingEditsOrAnEmptyHandedDraft() {
+        var face = new HologramDockFace();
+        face.context = "LOCKED";
+        face.canRotate = face.canUnlock = face.adjustable = true;
+        for (int flags = 0; flags < 16; flags++) {
+            face.field = face.emptyDraft = (flags & 1) != 0;
+            face.structureActive = (flags & 2) != 0;
+            face.editing = (flags & 4) != 0;
+            face.collapsed = (flags & 8) != 0;
+            assertEquals(flags == 0, face.enabled(Action.PREVIEW_MATERIALS));
+            assertEquals(flags == 0, face.hit(115, 125) == Action.PREVIEW_MATERIALS);
+        }
+    }
+
+    @Test
     void nextStepTracksFreshAimLockEditStructureAndRepeat() {
         var face = new HologramDockFace();
         face.context = "CUT_SELECTION";

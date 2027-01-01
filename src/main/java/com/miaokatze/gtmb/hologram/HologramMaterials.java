@@ -1825,6 +1825,21 @@ public final class HologramMaterials {
             return craftingGrid() == null ? null : new PlayerSource(player, terminal);
         }
 
+        /** Server-only reconnect hint. It does not authorize exposing orders to other players. */
+        String craftingTerminalIdentity() {
+            IGrid grid = craftingGrid();
+            return grid != null && terminal.getGrid() == grid && terminalKey != null ? terminalKey : "";
+        }
+
+        /** Same network as the actual order. An unavailable security grid can grant permissions by default. */
+        String craftingNetwork() {
+            IGrid grid = craftingGrid();
+            if (grid == null || terminal.getGrid() != grid) return "";
+            ISecurityGrid security = grid.getCache(ISecurityGrid.class);
+            if (!security.isAvailable() || security.getOwner() < 0) return "";
+            return security.getOwner() + "_" + Long.parseLong(terminalKey);
+        }
+
         appeng.api.networking.IGridNode craftingNode() {
             return craftingGrid() == null ? null : terminal.getActionableNode();
         }

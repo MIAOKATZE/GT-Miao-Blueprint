@@ -70,6 +70,7 @@ final class HologramPrepaidMaterials {
         private final Map<ExactKey, Request> exact = new LinkedHashMap<>();
         private final Map<ExactKey, Request> fuzzy = new LinkedHashMap<>();
         private final Map<ExactKey, Request> options = new LinkedHashMap<>();
+        private final Map<HologramDecorMaterials.Descriptor, Long> checkedDecorations = new LinkedHashMap<>();
 
         void add(ItemStack sample, long quantity, boolean broad) {
             if (quantity < 0L) throw new IllegalArgumentException("Negative demand quantity: " + quantity);
@@ -90,12 +91,18 @@ final class HologramPrepaidMaterials {
         }
 
         void add(HologramSession session, HologramNativeConstruction.Prepared target, long cells) {
+            add(session, target, cells, false);
+        }
+
+        void add(HologramSession session, HologramNativeConstruction.Prepared target, long cells,
+            boolean checkAlternatives) {
             if (cells < 0L) throw new IllegalArgumentException("Negative demand cells: " + cells);
             if (target == null || cells == 0L || target.block == net.minecraft.init.Blocks.air) return;
             boolean voucher = HologramNativeConstruction.usesVoucher(session, target);
             if (target.decoration != null) {
                 var decoration = voucher ? HologramDecorationVoucher.payable(target.block, target.decoration)
                     : target.decoration;
+                if (checkAlternatives) checkedDecorations.merge(decoration, cells, Math::addExact);
                 for (var cost : decoration.costs) {
                     if (cost.numerator == 0) continue;
                     for (var alternative : cost.alternatives)
@@ -121,6 +128,23 @@ final class HologramPrepaidMaterials {
             var result = new ArrayList<>(combined.values());
             result.addAll(fuzzy.values());
             return result;
+        }
+
+        private void requireDecorations(Map<ExactKey, Quantity> remaining) throws IOException {
+            if (checkedDecorations.isEmpty()) return;
+            var ledger = new HologramDecorMaterials.ProjectionLedger();
+            for (var group : checkedDecorations.entrySet()) for (var cost : group.getKey().costs) {
+                if (cost.numerator == 0) continue;
+                long left = Math.multiplyExact(group.getValue(), cost.prebuilt.stackSize);
+                for (var option : cost.alternatives) {
+                    left -= allocate(remaining, HologramMaterials.paymentPredicate(option), left, null, null, null);
+                    if (left == 0) break;
+                }
+                if (left == 0) continue;
+                long raw = ledger.charge(cost, left);
+                if (allocate(remaining, HologramMaterials.paymentPredicate(cost.raw), raw, null, null, null) != raw)
+                    throw new IOException("装饰材料不足，未开始拆除。");
+            }
         }
 
         private List<Request> required() {
@@ -194,6 +218,7 @@ final class HologramPrepaidMaterials {
             for (var request : demand.required())
                 if (allocate(check, predicate(request), request.quantity, null, null, null) != request.quantity)
                     throw new IOException("所选材料来源不足，未开始修改结构。");
+            demand.requireDecorations(check);
         }
         prepayment = null;
         return true;

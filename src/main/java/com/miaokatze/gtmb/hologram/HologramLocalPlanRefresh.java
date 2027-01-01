@@ -274,7 +274,7 @@ final class HologramLocalPlanRefresh {
 
     private static ItemStack shell(HologramSession s, int index, ItemStack target, boolean inScope) {
         HologramCapture.Cell cell = s.capture.cells.get(index);
-        if (!inScope || !"pending".equals(cell.status)
+        if (!inScope || !HologramPlanPolicy.needsMaterials(s, cell, index)
             || s.player.capabilities.isCreativeMode
             || HologramCellPolicy.orientationOnly(s, cell, index)
             || HologramMaterialAccess.freeShell(s, cell, target)) return null;

@@ -140,11 +140,11 @@ public final class HologramNativeLocalConstruction {
     /** FIFO and retained source refer to one pinned, immutable file revision. */
     public static final class Prepared {
 
-        private final NativeBlueprintSpatialView source;
-        private final BooleanSupplier currentVersion;
-        private final Map<Long, HologramNativeBlueprintDraft.Execution> targets;
+        final NativeBlueprintSpatialView source;
+        final BooleanSupplier currentVersion;
+        final Map<Long, HologramNativeBlueprintDraft.Execution> targets;
         private final int total;
-        private final HologramNativeBlueprintDraft draft;
+        final HologramNativeBlueprintDraft draft;
 
         private Prepared(NativeBlueprintSpatialView source, BooleanSupplier currentVersion,
             Map<Long, HologramNativeBlueprintDraft.Execution> targets, int total, HologramNativeBlueprintDraft draft) {
@@ -388,7 +388,7 @@ public final class HologramNativeLocalConstruction {
         attempt.publish(Phase.PREPARING, 0, 0, prepared.total, "正在核对原生施工目标");
     }
 
-    private static HologramNativeConstruction.Prepared resolve(HologramSession tx,
+    static HologramNativeConstruction.Prepared resolve(HologramSession tx,
         HologramNativeBlueprintDraft.Execution execution, int[] recipe, int[] bindingSlots) throws IOException {
         var cell = execution.mutableCell();
         Block block = cell.block();
@@ -494,7 +494,7 @@ public final class HologramNativeLocalConstruction {
         final String toolId;
         final int[] anchor, recipe, bindingSlots;
         final HologramPreviewPose pose;
-        final NativeBlueprintSpatialView.Cursor cursor;
+        NativeBlueprintSpatialView.Cursor cursor;
         NativeBlueprintSpatialView.Cursor demandCursor;
         final int frameX, frameY, frameZ;
         final int[] rotated = new int[3];
@@ -505,6 +505,7 @@ public final class HologramNativeLocalConstruction {
         final boolean creative, strictPayment;
         final long voucherRulesRevision;
         boolean demandPrepared, ready, controllersChecked;
+        private it.unimi.dsi.fastutil.longs.LongSet reviewedAssets;
         ItemStack controllerSample;
         final HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
@@ -611,8 +612,11 @@ public final class HologramNativeLocalConstruction {
                     if (!world.blockExists(cx, cy, cz)) throw new IOException("控制器所在区块未加载。");
                     if (HologramNativeConstruction.matches(tx, target, cx, cy, cz)) continue;
                     if (world.getBlock(cx, cy, cz) != net.minecraft.init.Blocks.air
-                        || world.getTileEntity(cx, cy, cz) != null) throw new IOException("控制器位置已被占用，本次施工已停止。");
-                    if (!controllerOriginAllowed(player, world, cx, cy, cz, target.sample))
+                        || world.getTileEntity(cx, cy, cz) != null) {
+                        if (HologramConflictWire.sender == null) throw new IOException("控制器位置已被占用，本次施工已停止。");
+                        // Occupied cells are authorized by the conflict review. An in-place turn needs no spare.
+                        if (HologramNativeConstruction.synchronizable(tx, target, cx, cy, cz)) continue;
+                    } else if (!controllerOriginAllowed(player, world, cx, cy, cz, target.sample))
                         throw new IOException("控制器位置无放置权限，本次施工已停止。");
                     neededControllers++;
                 }
@@ -642,6 +646,13 @@ public final class HologramNativeLocalConstruction {
                 attempt.admitted = true;
                 attempt.publish(Phase.EXECUTING, 0, 0, prepared.total, "开始原生蓝图施工");
             }
+            return true;
+        }
+
+        @Override
+        public boolean rewindBuildTargets() throws IOException {
+            if (!prepared.currentVersion.getAsBoolean()) throw new IOException("蓝图已更新，请重新打开材料页");
+            cursor = prepared.source.cursor();
             return true;
         }
 
@@ -684,8 +695,16 @@ public final class HologramNativeLocalConstruction {
                 throw new IOException("装饰抵用券不足，本格未施工。");
         }
 
+        @Override
+        public void reviewedAssets(it.unimi.dsi.fastutil.longs.LongSet positions) {
+            reviewedAssets = positions;
+        }
+
         public void retired(HologramConstructionJobs.Target cell) {
             if (creative || cell.prepared.assets.isEmpty()) return;
+            if (reviewedAssets != null
+                && !reviewedAssets.remove(com.gtnewhorizon.gtnhlib.util.CoordinatePacker.pack(cell.x, cell.y, cell.z)))
+                return;
             for (var cost : cell.prepared.assets.entrySet()) {
                 long remaining = tx.pendingAssetBudget.getOrDefault(cost.getKey(), 0L) - cost.getValue();
                 if (remaining <= 0) tx.pendingAssetBudget.remove(cost.getKey());

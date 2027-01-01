@@ -12,12 +12,14 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.cleanroommc.modularui.ModularUI;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
+import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramControllerSelection;
 
-/** One read-only inventory catalog picker. Selection opens the standard client-local controller workbench. */
+/** The server catalogue and the local NEI template share the same detached controller workbench. */
 final class HologramControllerPicker {
 
     private static long sequence;
@@ -38,6 +40,7 @@ final class HologramControllerPicker {
     private final Dialog<Void> dialog = new Dialog<>("gtmb_controller_picker");
     private final HologramControllerPickerLayout layout;
     private long catalog, request, deadline;
+    private ItemStack template;
 
     private HologramControllerPicker(HologramScreen parent) {
         this.parent = parent;
@@ -55,7 +58,8 @@ final class HologramControllerPicker {
             HologramControllerPicker::word,
             this::select,
             this::cancel,
-            this::reload);
+            this::reload,
+            ModularUI.Mods.NEI.isLoaded() ? this::browse : null);
     }
 
     static void install() {
@@ -142,12 +146,29 @@ final class HologramControllerPicker {
     static void tick(HologramScreen parent) {
         if (active == null || active.parent != parent) return;
         if (!active.ownerCurrent()) active.dialog.closeIfOpen();
-        else if (active.request != 0 && System.nanoTime() > active.deadline) active.failed("unavailable");
+        else if (Minecraft.getMinecraft().currentScreen == parent) {
+            if (active.template != null) active.load(active.template);
+            else if (active.request != 0 && System.nanoTime() > active.deadline) active.failed("unavailable");
+        }
     }
 
-    private boolean ownerCurrent() {
+    private void browse() {
+        parent.deferAction(
+            () -> { if (ownerCurrent() && dialog.isOpen()) new HologramControllerSampleScreen(this).open(); });
+    }
+
+    void returnFromBrowser(ItemStack selected) {
+        if (!ownerCurrent()) return;
+        template = selected;
+        ClientGUI.open(parent);
+    }
+
+    boolean ownerCurrent() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.currentScreen != parent || mc.theWorld != world
+        // Server pages can arrive while MUI2 suspends the parent underneath our NEI window.
+        if (active != this
+            || mc.currentScreen != parent && !HologramControllerSampleScreen.ownedBy(mc.currentScreen, this)
+            || mc.theWorld != world
             || mc.getNetHandler() != connection
             || player == null
             || player != mc.thePlayer
@@ -182,9 +203,13 @@ final class HologramControllerPicker {
             failed("unavailable");
             return;
         }
-        ItemStack copy = chosen.copy();
+        load(chosen);
+    }
+
+    private void load(ItemStack chosen) {
+        template = null;
         dialog.closeIfOpen();
-        parent.openCarriedController(copy, null);
+        if (parent.canChooseController()) parent.openCarriedController(chosen.copy(), null);
     }
 
     private void receive(NBTTagCompound reply) {
@@ -252,6 +277,7 @@ final class HologramControllerPicker {
 
     private void closed() {
         if (active == this) active = null;
+        template = null;
         if (catalog != 0 && Minecraft.getMinecraft()
             .getNetHandler() == connection)
             HologramControllerSelection.cancel(++sequence, tool, slot, dimension, catalog);

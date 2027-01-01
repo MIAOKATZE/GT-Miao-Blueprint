@@ -91,6 +91,10 @@ record HologramFormedMember(int x, int y, int z, Chunk chunk, Block block, int m
     }
 
     boolean accessAllowed(EntityPlayerMP player) {
+        return accessAllowed(tile, player);
+    }
+
+    static boolean accessAllowed(TileEntity tile, EntityPlayerMP player) {
         return !(tile instanceof BaseMetaTileEntity base) || !base.privateAccess()
             || player.getUniqueID()
                 .equals(base.getOwnerUuid())

@@ -21,6 +21,7 @@ import net.minecraft.tileentity.TileEntityChest;
 
 import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
@@ -87,6 +88,7 @@ public final class HologramControllerSelectionRegression {
             }
             actor.inventory.mainInventory[2] = null;
             actor.inventory.mainInventory[3] = null;
+            checkTemplate(world, wire, tool);
             checkStrictWireCodec();
             checkGroundedCarriedConstruction(world, tool, tempDir);
         } finally {
@@ -147,6 +149,71 @@ public final class HologramControllerSelectionRegression {
                 && me.debits == 0
                 && actor.inventory.mainInventory[4].stackSize == 1,
             "listing and cancellation leave the old projection and stock intact");
+    }
+
+    private static void checkTemplate(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, String tool)
+        throws Exception {
+        var actor = world.nativeActor();
+        clearInventorySlots(actor);
+        list(world, wire, 4, tool);
+        SimpleAssert.eq(
+            0,
+            wire.last()
+                .getTagList("rows", 10)
+                .tagCount(),
+            "empty stock stays empty");
+        for (int amount : new int[] { 0, 1, 64, Integer.MAX_VALUE }) {
+            ItemStack icon = new ItemStack(Blocks.chest, amount, 0).setStackDisplayName("NEI");
+            icon.getTagCompound()
+                .setTag(HologramRecovery.TAG, new NBTTagCompound());
+            var template = HologramCarriedController.template(icon);
+            SimpleAssert.that(
+                template != null && template.isItemEqual(icon) && template.stackSize == 1 && !template.hasTagCompound(),
+                "only the machine identity enters a projection");
+            SimpleAssert.that(icon.stackSize == amount && icon.hasTagCompound(), "the viewer owns its icon");
+            if (amount == 0) checkControllerOrder(actor, template);
+        }
+        checkControllerOrder(actor, new ItemStack(Blocks.chest, 4, 0).setStackDisplayName(CARRIED_NAME));
+        for (ItemStack unsupported : new ItemStack[] { null, new ItemStack(Items.stick), new ItemStack(Blocks.stone),
+            new ItemStack(Blocks.chest, 1, net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) })
+            SimpleAssert.that(HologramCarriedController.template(unsupported) == null, "reject non-controller icons");
+        SimpleAssert.that(
+            countBlock(actor, Blocks.chest) == 0 && !world.pendingPayment() && world.writes() == 0,
+            "templates do not supply items, spend stock or place blocks");
+    }
+
+    private static void checkControllerOrder(EntityPlayerMP actor, ItemStack controller) throws Exception {
+        var build = HologramStockNativeWire.Operation.BUILD;
+        try (var preview = HologramCarriedController
+            .openLocal(controller, actor.getHeldItem(), null, ExtendedFacing.NORTH_NORMAL_NONE)) {
+            HologramControllerTarget.Projection target = null;
+            for (int i = 0; i < 100 && target == null; i++) target = preview.stepTarget(1, 1_000_000_000L);
+            SimpleAssert.that(target != null && target.materialDelta() != null, "empty stock permits material review");
+            var order = target.materialDelta()
+                .forOperation(build)
+                .toTag()
+                .getTagList("rows", 10);
+            int controllers = 0;
+            for (int i = 0; i < order.tagCount(); i++) {
+                var row = order.getCompoundTagAt(i);
+                var item = HologramMaterialQuote.readItem(row);
+                if (item == null || !controller.isItemEqual(item)) continue;
+                controllers++;
+                SimpleAssert.that(ItemStack.areItemStackTagsEqual(controller, item), "use the selected controller NBT");
+                SimpleAssert.eq(1L, row.getLong("required"), "one controller per build");
+                SimpleAssert.eq(1L, row.getLong("missing"), "a missing controller is orderable");
+                SimpleAssert.eq(0L, row.getLong("voucherWaivable"), "the controller cannot be waived");
+            }
+            SimpleAssert.eq(1, controllers, "controller appears exactly once across incremental capture");
+            var installed = new HologramNativeMaterialDelta.Builder();
+            installed.addTarget(preview.carriedAnchor(), 1);
+            SimpleAssert.that(
+                installed.seal()
+                    .forOperation(build)
+                    .rows()
+                    .isEmpty(),
+                "installed anchors stay excluded");
+        }
     }
 
     private static void checkStrictWireCodec() {

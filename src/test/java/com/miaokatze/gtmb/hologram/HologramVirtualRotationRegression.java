@@ -430,6 +430,12 @@ final class HologramVirtualRotationRegression {
             HologramNativeConstruction.synchronizable(writer, target, 0, 64, 0)
                 && !HologramNativeConstruction.matches(writer, target, 0, 64, 0),
             "the existing paid GT controller can legally change roll in place and is not already matched");
+        int first = HologramProjectionQuote.reusesExisting(writer, target, 0, 64, 0) ? 0 : 1;
+        SimpleAssert.that(
+            HologramProjectionQuote.quantity(1, 1, first) == 0 && HologramProjectionQuote.quantity(3, 1, first) == 2
+                && world.getTileEntity(0, 64, 0) == tile
+                && placed.getExtendedFacing() == initial,
+            "a quote reuses the paid controller once without actually turning it");
         ItemStack contents = new ItemStack(Items.stick, 3);
         placed.setInventorySlotContents(1, contents);
         var player = writer.player;

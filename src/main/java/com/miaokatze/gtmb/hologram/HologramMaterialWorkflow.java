@@ -23,15 +23,10 @@ final class HologramMaterialWorkflow {
     static boolean action(HologramSession s, NBTTagCompound action, String op) {
         boolean material = lightweight(op);
         if ("orderMissingMaterials".equals(op) && HologramWorkspace.refuseLegacyConstruction(s, action)) return true;
-        if (blockDuringOrder(s, op)) {
-            s.status = "AE 缺料订单正在后台处理；请等待完成或取消订单后再修改蓝图与施工计划";
-            if (material) HologramSnapshots.sendMaterialQuote(s, action.getLong("uiSequence"));
-            else HologramSnapshots.sendUi(s);
-            return true;
-        }
         if (!material) return false;
+        NBTTagCompound submission = null;
         try {
-            boolean cancellingOrder = "cancelMaterialOrder".equals(op) && HologramAeCraftingOrders.active(s.player);
+            boolean cancellingOrder = "cancelMaterialOrder".equals(op);
             if (!(cancellingOrder ? HologramSessionPolicy.jobValid(s) : HologramSessionPolicy.valid(s)))
                 throw new IOException("投影仪或蓝图会话已失效");
             if (HologramEditorWorkspaceRegistry.physicalProjection(s) && "refreshMaterialQuote".equals(op))
@@ -42,10 +37,8 @@ final class HologramMaterialWorkflow {
                 requireReview(s, action);
             if ("cancelMaterialOrder".equals(op)) {
                 // Sequential orders can share a review. Only its acknowledged order may be cancelled.
-                if (!HologramAeCraftingOrders.matchesActiveOrder(s, action))
-                    throw new IOException("AE 缺料订单已变化，请重新核对当前订单");
-                HologramAeCraftingOrders.cancel(s.player, "AE 缺料订单已取消；已入网材料保留，待交付产物存入玩家回收暂存");
-                s.status = "AE 缺料订单已取消；已入网材料保留，待交付产物存入玩家回收暂存";
+                if (!HologramAeCraftingOrders.stopPending(s, action)) throw new IOException("当前订单没有可停止的待提交材料");
+                s.status = "已停止提交剩余材料，AE 已接收的任务会继续合成";
             } else if ("setDecorativeVoucher".equals(op)) {
                 boolean selected = action.getBoolean("enabled");
                 if (!HologramMaterialAccess.voucherSupported(s)) throw new IOException("当前操作不支持猫猫装饰抵用券");
@@ -83,29 +76,32 @@ final class HologramMaterialWorkflow {
                     "presetId",
                     s.virtual && s.virtualPreset != null && s.virtualPreset.id != null ? s.virtualPreset.id : "");
                 if (HologramWorkspace.refuseLegacyConstruction(s, action)) return true;
-                s.status = HologramMaterialOrdering.available(s.player)
-                    ? HologramMaterialOrdering.submit(s.player, extensionRequest(request))
-                    : HologramAeCraftingOrders.submit(s.player, s.materialSettings, request);
+                if (HologramMaterialOrdering.available(s.player)) {
+                    s.status = HologramMaterialOrdering.submit(s.player, extensionRequest(request));
+                } else {
+                    submission = HologramAeCraftingOrders.submit(
+                        s.player,
+                        s.materialSettings,
+                        request,
+                        HologramOrderRecovery.context(s.player, action.getCompoundTag("snapshot")));
+                    s.status = submission.getString("status");
+                    // The legacy screen owns the submission only. All ongoing work belongs to the order centre.
+                    submission.setLong("orderUiSequence", action.getLong("uiSequence"));
+                    submission.setLong("planRevision", s.planRevision);
+                    submission.setLong("placementReviewNonce", s.placementReviewNonce);
+                    submission.setBoolean("active", false);
+                    submission.setString("state", submission.getBoolean("accepted") ? "complete" : "failed");
+                }
             }
         } catch (IOException | RuntimeException invalid) {
             s.status = invalid.getMessage() == null ? "材料操作未完成，请刷新后重试" : invalid.getMessage();
         }
-        HologramSnapshots.sendMaterialQuote(s, action.getLong("uiSequence"));
+        HologramSnapshots.sendMaterialQuote(s, action.getLong("uiSequence"), submission);
         return true;
-    }
-
-    static boolean blockDuringOrder(HologramSession s, String op) {
-        if (!HologramAeCraftingOrders.active(s.player)) return false;
-        return !("close".equals(op) || "open".equals(op)
-            || "requestFullSnapshot".equals(op)
-            || "refreshPresetLibrary".equals(op)
-            || "orderMissingMaterials".equals(op)
-            || "cancelMaterialOrder".equals(op));
     }
 
     static void validateConfirmation(HologramSession s, NBTTagCompound action) throws IOException {
         requireReview(s, action);
-        if (HologramAeCraftingOrders.active(s.player)) throw new IOException("请等待 AE 合成完成并刷新材料后再施工");
         validateVoucherChoice(s, action);
     }
 
@@ -239,7 +235,7 @@ final class HologramMaterialWorkflow {
             "materialOrderingAvailable",
             (blueprintReview || controllerReview) && (HologramMaterialOrdering.available(s.player)
                 || HologramAeCraftingOrders.available(s.player, s.materialSettings)));
-        state.setTag("materialOrder", HologramAeCraftingOrders.snapshot(s.player));
+        state.setTag("materialOrder", new NBTTagCompound());
         if (!HologramSessionPolicy.authoring(s) && s.materialQuote != null
             && s.materialQuote.getLong("planRevision") == s.planRevision)
             state.setTag("materialQuote", s.materialQuote.copy());

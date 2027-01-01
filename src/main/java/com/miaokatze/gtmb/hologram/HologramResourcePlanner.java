@@ -669,7 +669,7 @@ final class HologramResourcePlanner {
         if (!s.player.capabilities.isCreativeMode) for (int i = 0; i < s.capture.cells.size(); i++) {
             HologramCapture.Cell cell = s.capture.cells.get(i);
             if (HologramSessionPolicy.ignoredPlacementAir(s, cell, i)) continue;
-            if (!HologramSessionPolicy.inScope(s, cell, i) || !"pending".equals(cell.status)) continue;
+            if (!HologramSessionPolicy.inScope(s, cell, i) || !HologramPlanPolicy.needsMaterials(s, cell, i)) continue;
             try {
                 Map<ExactKey, Long> costs = new HashMap<>();
                 for (ItemStack item : HologramCellPolicy.resourcePlan(s, cell).items)
@@ -690,7 +690,7 @@ final class HologramResourcePlanner {
         for (int i = 0; i < s.capture.cells.size(); i++) {
             HologramCapture.Cell c = s.capture.cells.get(i);
             if (HologramSessionPolicy.ignoredPlacementAir(s, c, i)) continue;
-            if (!HologramSessionPolicy.inScope(s, c, i) || !"pending".equals(c.status)) continue;
+            if (!HologramSessionPolicy.inScope(s, c, i) || !HologramPlanPolicy.needsMaterials(s, c, i)) continue;
             ItemStack target = HologramCellPolicy.targetFor(s, c, i);
             if (s.mode != 2 && s.virtual && s.virtualPreset.schema >= 2) {
                 try {

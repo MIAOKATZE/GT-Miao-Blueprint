@@ -627,6 +627,15 @@ public final class HologramUiModuleRegression {
             SimpleAssert.that(
                 !ui.review.confirmationAllowed(ui.review.operationCount()),
                 "a controller with no remaining actionable work still has a disabled confirm button");
+            changed.getCompoundTagAt(1)
+                .setString("status", "blocked");
+            HologramState occupied = HologramState.apply(parsed, patch);
+            setUiField(ui.session, "state", occupied);
+            SimpleAssert.that(
+                ui.review.operationCount() == 0 && ui.review.confirmationAllowed(0),
+                "a build consisting only of occupied cells can request server conflict review");
+            occupied.data.setInteger("mode", 1);
+            SimpleAssert.that(!ui.review.confirmationAllowed(0), "replacement has no build conflict override");
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("controller construction confirmation", failure);
         }

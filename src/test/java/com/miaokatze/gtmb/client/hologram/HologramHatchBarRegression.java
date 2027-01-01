@@ -166,7 +166,7 @@ public final class HologramHatchBarRegression {
             wire.receive(wire.latest, connection, new NBTTagList(), false);
             pane.tick(bill, settings);
             wire.expectOrder = true;
-            pane.order(bill, settings);
+            pane.order(bill, settings, (ready, failed) -> ready.accept(new NBTTagCompound()), () -> true);
             checkTotals(wire.latest, "order");
         } finally {
             pane.close();

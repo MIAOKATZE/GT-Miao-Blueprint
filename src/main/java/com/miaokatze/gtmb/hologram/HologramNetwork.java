@@ -111,6 +111,8 @@ public final class HologramNetwork {
         HologramNativePresetStock.reset();
         HologramMaterialStockWire.reset();
         HologramPrivateNativeWire.reset();
+        HologramConflictWire.reset();
+        HologramOrderCenter.reset();
         HologramControllerSelection.reset();
         HologramAttachmentUpload.clearServer();
         retiredPlacementGate.clear();
@@ -153,6 +155,8 @@ public final class HologramNetwork {
         if (channel != null) return;
         channel = NetworkRegistry.INSTANCE.newSimpleChannel("gtmb_hologram");
         HologramPrivateNativeWire.register(channel);
+        HologramConflictWire.register(channel);
+        HologramOrderCenter.register(channel);
         HologramAssemblyWire.register(channel);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new HologramAssemblyEffects());
         channel.registerMessage(ServerHandler.class, Action.class, 0, Side.SERVER);
@@ -1951,16 +1955,6 @@ public final class HologramNetwork {
         }
         if ("voucherEditor".equals(action)) {
             HologramVoucherEditor.handle(player, tag);
-            return;
-        }
-        if (HologramAeCraftingOrders.active(player) && !(action.isEmpty() || "useAir".equals(action)
-            || "useBlock".equals(action)
-            || "openSettings".equals(action))) {
-            HologramSession current = HologramWorkspace.find(player.getUniqueID());
-            if (current != null) {
-                current.status = "AE 缺料订单正在后台处理；请先等待完成或取消订单";
-                HologramSnapshots.sendUi(current);
-            }
             return;
         }
         if ("confirmVirtualPosition".equals(action) || "unlockVirtualPosition".equals(action)

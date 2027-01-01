@@ -553,6 +553,55 @@ public final class HologramClientSavedPlacementRegression {
                 placement.install(owner, src);
                 placement.lock(new int[] { 8, 64, 8 });
                 var confirmed = placement.freeze(HologramLocalPlacement.reviewOptions());
+                var review = new HologramProjectionReview(confirmed, held, owner);
+                try {
+                    // Opening a survey after switching away must reacquire the preparation. Repeat with refresh.
+                    for (int round = 0; round < 3; round++) {
+                        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+                        while (HologramClientRemoteNativePlacement.previewId(src) == null
+                            && System.nanoTime() < deadline) {
+                            client.drain();
+                            server.serverQueue();
+                            bridge.tick();
+                            HologramClientRemoteNativePlacement.tick(client);
+                            Thread.sleep(1);
+                        }
+                        SimpleAssert.that(
+                            HologramClientRemoteNativePlacement.previewId(src) != null && bridge.prepares == round + 1
+                                && bridge.begins == 0
+                                && server.writes() == 0,
+                            "one PREPARE per source acquisition, no construction");
+                        if (round == 2) break;
+                        var actorSlot = actor.inventory.currentItem;
+                        var clientSlot = player.inventory.currentItem;
+                        try {
+                            actor.inventory.currentItem = (actorSlot + 1) % 9;
+                            player.inventory.currentItem = (clientSlot + 1) % 9;
+                            bridge.tick();
+                            HologramClientRemoteNativePlacement.tick(client);
+                            placement.tick();
+                        } finally {
+                            actor.inventory.currentItem = actorSlot;
+                            player.inventory.currentItem = clientSlot;
+                        }
+                        SimpleAssert.that(
+                            placement.locked() && HologramClientRemoteNativePlacement.previewId(src) == null,
+                            "hand switch retires the unconfirmed pin but preserves the locked ghost");
+                        if (round == 1) {
+                            review.tick(client, false, () -> new int[0]);
+                            SimpleAssert.that(
+                                !HologramClientRemoteNativePlacement.preparing(src),
+                                "an idle review does not retry a lost pin");
+                            review.refreshSource();
+                        }
+                        for (int i = 0; i < 4; i++) review.tick(client, false, () -> new int[0]);
+                        SimpleAssert.that(
+                            HologramClientRemoteNativePlacement.preparing(src),
+                            "review entry and explicit refresh can acquire the locked source again");
+                    }
+                } finally {
+                    review.close();
+                }
                 SimpleAssert.that(
                     confirmed != null && !HologramLibraryMaterialReviewScreen
                         .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, placement::submitFrozen),

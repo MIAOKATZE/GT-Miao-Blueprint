@@ -121,6 +121,10 @@ final class HologramIsoStructure implements CameraOverlay {
         original = declaration;
     }
 
+    HologramIsoDeclaration orderDeclaration(HologramLibraryClient.DisplaySource input) {
+        return input != null && source.get() == input ? original : null;
+    }
+
     boolean available() {
         var input = source.get();
         return original != null && bound.get() != null

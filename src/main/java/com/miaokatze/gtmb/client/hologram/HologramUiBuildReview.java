@@ -150,6 +150,10 @@ final class HologramUiBuildReview implements LocalView {
             localMaterialNotice = "";
             localMaterialSelectionVersion = ui.preview.selection()
                 .version();
+            if (root.takeRestoredSiteVoucher() && localVoucherBlocker().isEmpty()) {
+                localVoucherRequested = true;
+                localMaterials.setVoucherSelected(true);
+            }
         }
         return true;
     }
@@ -424,7 +428,9 @@ final class HologramUiBuildReview implements LocalView {
                 if (localMaterials != null) localMaterials.refreshSources();
             }
             case ORDER -> {
-                if (localMaterialsCurrent()) localMaterials.order();
+                if (localMaterialsCurrent()) localMaterials.order(
+                    HologramOrderSnapshot.editor(ui.host.parent(), localVoucherRequested),
+                    this::localMaterialsCurrent);
             }
             case VOUCHER -> {
                 if (!localVoucherAvailable()) return;
@@ -617,7 +623,8 @@ final class HologramUiBuildReview implements LocalView {
 
     boolean confirmationAllowed(int operations) {
         return ui.session.editable() && !ui.session.materialReviewPending()
-            && (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation") || operations > 0)
+            && (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation") || operations > 0
+                || ui.session.state().data.getInteger("mode") == 0 && materialBlockers() > 0)
             && this.confirmedRevision == ui.session.revision()
             && HologramPlacementConfirmation.cacheReviewMatches(ui.session.state().data, this.reviewedCacheQuote)
             && HologramPlacementConfirmation.networksReady(ui.session.state().data)

@@ -13,6 +13,7 @@ import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.gtmb.hologram.HologramCommand;
 import com.miaokatze.gtmb.hologram.HologramLibraryCommand;
 import com.miaokatze.gtmb.hologram.HologramLibraryFacade;
+import com.miaokatze.gtmb.hologram.HologramOrderTeleport;
 import com.miaokatze.gtmb.hologram.HologramStockActionTrace;
 
 import cpw.mods.fml.common.Loader;
@@ -61,6 +62,9 @@ public final class GTMiaoBlueprint {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        HologramOrderTeleport.configure(
+            event.getServer()
+                .getFile("config/gtmb/server-orders.cfg"));
         event.registerServerCommand(new HologramCommand());
         event.registerServerCommand(new HologramLibraryCommand());
     }

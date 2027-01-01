@@ -95,7 +95,8 @@ public final class HologramNativeMaterialDelta {
         boolean build = operation == Operation.BUILD, removal = operation == Operation.DEMOLISH;
         List<Row> rows = new ArrayList<>(groups.size());
         groups.forEach((key, group) -> {
-            long required = removal ? 0 : build ? group.missing : group.missing + group.occupied;
+            // A confirmed BUILD refills every occupied target. Never spend an anticipated demolition drop.
+            long required = removal ? 0 : group.missing + group.occupied;
             long recovered = build ? 0 : group.recovered;
             long waivable = build && group.covered > 0
                 && HologramDecorationVoucher.covered(Block.getBlockFromItem(group.sample.getItem()), group.sample)
@@ -105,7 +106,7 @@ public final class HologramNativeMaterialDelta {
         });
         return new Summary(
             Collections.unmodifiableList(rows),
-            removal ? 0 : build ? missing : missing + occupied,
+            removal ? 0 : missing + occupied,
             removal || build ? 0 : turns,
             removal ? 0 : unchanged,
             build ? 0 : airRemovals + oldOnlyRemovals,
@@ -225,6 +226,12 @@ public final class HologramNativeMaterialDelta {
             change(false, null, null, -1, cell.wantId(), cell.targetBlock(), cell.targetStack(), -1, amount);
         }
 
+        /** One exact controller per detached build. It cannot be paid with a decoration voucher. */
+        void addCarriedController(ItemStack sample) {
+            group(sample).missing++;
+            missing++;
+        }
+
         void addExecutionMaterial(boolean requiredAir, ItemStack material) {
             executionRows++;
             if (requiredAir || !executionMaterialsKnown) return;
@@ -274,6 +281,7 @@ public final class HologramNativeMaterialDelta {
                 return;
             }
             Group demand = group(target);
+            if (Block.getBlockFromItem(target.getItem()) == targetBlock) demand.covered += amount;
             if (hadBlock) {
                 occupied += amount;
                 demand.occupied += amount;
@@ -281,7 +289,6 @@ public final class HologramNativeMaterialDelta {
             } else {
                 missing += amount;
                 demand.missing += amount;
-                if (Block.getBlockFromItem(target.getItem()) == targetBlock) demand.covered += amount;
             }
         }
 

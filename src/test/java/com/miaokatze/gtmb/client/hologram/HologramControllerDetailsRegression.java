@@ -842,10 +842,11 @@ public final class HologramControllerDetailsRegression {
         HologramNativeTargetReview conflictingBuild = new HologramNativeTargetReview(
             HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(conflict)));
         SimpleAssert.that(
-            conflictingBuild.conflicts == 1 && !conflictingBuild.blocker.isEmpty()
+            conflictingBuild.conflicts == 1 && conflictingBuild.exchanges == 2
+                && conflictingBuild.blocker.isEmpty()
                 && conflictingBuild.removals == 0
                 && conflictingBuild.turns == 0,
-            "build conflicts are explicit and never become recovery or demolition estimates");
+            "build conflicts pass to the separate server confirmation without assuming recovery or demolition");
         for (int row = 0; row < conflictingBuild.theory.getTagList("rows", 10)
             .tagCount(); row++)
             SimpleAssert.that(

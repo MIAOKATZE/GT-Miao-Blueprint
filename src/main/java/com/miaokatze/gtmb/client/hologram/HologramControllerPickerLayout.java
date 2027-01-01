@@ -53,15 +53,21 @@ public final class HologramControllerPickerLayout {
     private String status = "loading";
     private boolean waiting, cancelAvailable = true;
     private final Consumer<Row> load;
-    private final Runnable cancel, reload;
+    private final Runnable cancel, reload, browse;
 
     public HologramControllerPickerLayout(UiSkin.Context skin, Function<String, String> text, Consumer<Row> load,
         Runnable cancel, Runnable reload) {
+        this(skin, text, load, cancel, reload, null);
+    }
+
+    public HologramControllerPickerLayout(UiSkin.Context skin, Function<String, String> text, Consumer<Row> load,
+        Runnable cancel, Runnable reload, Runnable browse) {
         this.skin = skin;
         this.text = text;
         this.load = load;
         this.cancel = cancel;
         this.reload = reload;
+        this.browse = browse;
     }
 
     public void catalog(List<Row> complete) {
@@ -113,13 +119,21 @@ public final class HologramControllerPickerLayout {
         TextFieldWidget search = V8ControlSurfaces.skinInput(skin, new TextFieldWidget())
             .name("picker.search")
             .pos(10, 23)
-            .size(inner - 47, 19)
+            .size(inner - 82, 19)
             .value(new StringValue.Dynamic(() -> query, this::filter))
             .setFocusOnGuiOpen(true)
             .setMaxLength(96)
             .hintText(text.apply("search"))
             .autoUpdateOnChange(true);
         card.child(search);
+        card.child(
+            new MiaoButton(skin).name("picker.nei")
+                .label("NEI")
+                .availableIf(() -> browse != null)
+                .action(browse)
+                .tooltipBuilder(t -> t.addLine(text.apply("nei_help")))
+                .pos(width - 87, 23)
+                .size(30, 19));
         card.child(
             new MiaoButton(skin).name("picker.clear")
                 .label(() -> text.apply("clear"))

@@ -34,6 +34,7 @@ public final class HologramLifecycle {
             HologramControllerSelection.tick(deadline);
             HologramConstructionJobs.tick(deadline);
             HologramPrivateNativeServer.tickLive();
+            HologramProjectionRequests.tick(deadline);
         } finally {
             HologramWorkBudget.endServerTick();
         }
@@ -45,7 +46,8 @@ public final class HologramLifecycle {
             HologramWorkspace.revokeActionEndpoint(player);
             HologramDemolition.cancel(player);
             HologramCutService.disconnected(player);
-            HologramAeCraftingOrders.cancel(player, "玩家已离线，AE 缺料订单已取消");
+            HologramAeCraftingOrders.disconnected(player);
+            HologramOrderCenter.disconnected(player);
             if (!HologramConstructionJobs.active(player)) HologramConstructionJournal.compactSettled(player);
         }
     }
@@ -55,6 +57,7 @@ public final class HologramLifecycle {
         if (event.player instanceof EntityPlayerMP player) {
             HologramWorkspace.publishActionEndpoint(player, false);
             HologramAeCraftingOrders.recoverOrphans(player);
+            HologramOrderCenter.changed(player);
             HologramDemolition.resumeRecovery(player);
             recoverPrepaidAfterBinding(player);
         }
@@ -63,7 +66,11 @@ public final class HologramLifecycle {
     @SubscribeEvent
     public void respawned(PlayerEvent.PlayerRespawnEvent event) {
         if (event.player instanceof EntityPlayerMP player) {
+            HologramAeCraftingOrders.disconnected(player);
+            HologramOrderCenter.disconnected(player);
             HologramWorkspace.publishActionEndpoint(player, true);
+            HologramAeCraftingOrders.resume(player);
+            HologramOrderCenter.changed(player);
             HologramDemolition.resumeRecovery(player);
             recoverPrepaidAfterBinding(player);
         }
@@ -86,6 +93,12 @@ public final class HologramLifecycle {
     @SubscribeEvent
     public void changedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.player instanceof EntityPlayerMP player && event.fromDim != event.toDim
-            && player.dimension == event.toDim) HologramWorkspace.publishActionDimension(player);
+            && player.dimension == event.toDim) {
+            HologramAeCraftingOrders.disconnected(player);
+            HologramOrderCenter.disconnected(player);
+            HologramWorkspace.publishActionDimension(player);
+            HologramAeCraftingOrders.resume(player);
+            HologramOrderCenter.changed(player);
+        }
     }
 }

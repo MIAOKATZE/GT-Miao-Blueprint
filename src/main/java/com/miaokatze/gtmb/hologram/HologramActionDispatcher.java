@@ -203,10 +203,7 @@ final class HologramActionDispatcher {
             HologramTextWorkflow.apply(s, action);
             return;
         }
-        if ("clearWorkspace".equals(op) && HologramSessionPolicy.valid(s)
-            && s.job != 1
-            && s.job != 2
-            && !HologramAeCraftingOrders.active(player)) {
+        if ("clearWorkspace".equals(op) && HologramSessionPolicy.valid(s) && s.job != 1 && s.job != 2) {
             if (HologramEditorWorkspaceRegistry.physicalProjection(s)) {
                 if (!HologramEditorWorkspaceRegistry.allowProjectionSource(s, action, "clearWorkspace", "")) {
                     HologramSnapshots.send(s);
@@ -282,7 +279,7 @@ final class HologramActionDispatcher {
             return;
         }
         if ("close".equals(op)) HologramAuthoringWorkflow.clearSourceSwitch(s);
-        boolean runningControl = (s.job == 1 || s.job == 2 || HologramAeCraftingOrders.active(player))
+        boolean runningControl = (s.job == 1 || s.job == 2)
             && ("close".equals(op) || "pause".equals(op) || "resume".equals(op) || "cancel".equals(op));
         boolean closingSave = "close".equals(op) && !s.blueprintSaveReceipt.isEmpty();
         if (!(closingSave ? HologramSessionPolicy.saveValid(s)

@@ -642,48 +642,53 @@ public final class HologramControllerCaptureRegression {
         }
     }
 
-    /** The same reviewed plan may legitimately submit a new order after its first order finishes. */
-    @SuppressWarnings("unchecked")
-    private static void cancellationOwnsOneOrder(HologramSession s) throws ReflectiveOperationException {
+    /** Several orders can share a review. Controls authorize only the acknowledged order and its exact owner. */
+    private static void cancellationOwnsOneOrder(HologramSession s) {
         NBTTagCompound request = presetAction(s, "cancelMaterialOrder");
         request.setLong("placementReviewNonce", s.placementReviewNonce);
-        var first = new HologramAeCraftingOrders.Order(
-            s.player,
-            null,
-            null,
-            request,
-            java.util.Collections.emptyList());
-        var next = new HologramAeCraftingOrders.Order(s.player, null, null, request, java.util.Collections.emptyList());
-        Field field = TestSupport.field(HologramAeCraftingOrders.class, "ORDERS");
-        Map<UUID, HologramAeCraftingOrders.Order> orders = (Map<UUID, HologramAeCraftingOrders.Order>) field.get(null);
-        UUID owner = s.player.getUniqueID();
-        SimpleAssert.that(!orders.containsKey(owner), "cancellation fixture starts without an active order");
-        orders.put(owner, first);
-        try {
-            request.setString("orderId", first.id);
-            HologramMaterialWorkflow.action(s, request, "cancelMaterialOrder");
-            SimpleAssert.that(!first.active && !orders.containsKey(owner), "exact first order accepts cancellation");
-            orders.put(owner, next);
-            HologramMaterialWorkflow.action(s, request, "cancelMaterialOrder");
+        request.setString(
+            "orderId",
+            UUID.randomUUID()
+                .toString());
+        var record = (NBTTagCompound) request.copy();
+        record.setString(
+            "owner",
+            s.player.getUniqueID()
+                .toString());
+        record.setBoolean("active", true);
+        SimpleAssert.that(
+            HologramAeCraftingOrders.matchesReview(s, request, record),
+            "the current owner, order, session and review authorize cancellation of queued work");
+        var second = (NBTTagCompound) record.copy();
+        second.setString(
+            "orderId",
+            UUID.randomUUID()
+                .toString());
+        SimpleAssert.that(
+            !HologramAeCraftingOrders.matchesReview(s, request, second),
+            "late first cancellation cannot target a second order under the same review");
+        for (String key : new String[] { "orderId", "session", "placementReviewNonce", "planRevision" }) {
+            var stale = (NBTTagCompound) request.copy();
+            stale.removeTag(key);
             SimpleAssert.that(
-                next.active && orders.get(owner) == next,
-                "late first cancellation leaves the replacement active");
-            request.removeTag("orderId");
-            HologramMaterialWorkflow.action(s, request, "cancelMaterialOrder");
-            SimpleAssert
-                .that(next.active && orders.get(owner) == next, "legacy unscoped cancellation cannot consume an order");
-            request.setString("orderId", next.id);
-            request.setLong("placementReviewNonce", s.placementReviewNonce - 1);
-            HologramMaterialWorkflow.action(s, request, "cancelMaterialOrder");
-            SimpleAssert.that(next.active && orders.get(owner) == next, "correct id under stale review cannot cancel");
-            request.setLong("placementReviewNonce", s.placementReviewNonce);
-            HologramMaterialWorkflow.action(s, request, "cancelMaterialOrder");
-            SimpleAssert.that(!next.active && !orders.containsKey(owner), "exact replacement cancellation succeeds");
-            HologramMaterialWorkflow.action(s, request, "cancelMaterialOrder");
-            SimpleAssert.that(!orders.containsKey(owner), "terminal duplicate cannot restore an order");
-        } finally {
-            orders.remove(owner);
+                !HologramAeCraftingOrders.matchesReview(s, stale, record),
+                "an incomplete cancellation cannot omit " + key);
+            if (request.hasKey(key, 4)) stale.setLong(key, request.getLong(key) - 1);
+            else stale.setString(
+                key,
+                UUID.randomUUID()
+                    .toString());
+            SimpleAssert.that(
+                !HologramAeCraftingOrders.matchesReview(s, stale, record),
+                "a stale cancellation cannot substitute " + key);
         }
+        record.setString(
+            "owner",
+            UUID.randomUUID()
+                .toString());
+        SimpleAssert.that(
+            !HologramAeCraftingOrders.matchesReview(s, request, record),
+            "the order id and review do not authorize another player's order");
     }
 
     private static void rejectedProjectionRefresh(HologramSession s, NBTTagCompound action, String message) {
