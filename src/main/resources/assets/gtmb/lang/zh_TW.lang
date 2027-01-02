@@ -2887,7 +2887,7 @@ gtmb.hologram.projector.native.tray.source.prepaid=預付 %s
 gtmb.hologram.projector.native.tray.records=倉室記錄
 gtmb.hologram.projector.native.tray.inventory=物品欄
 
-betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.name=§3§lGTMB · 貓貓藍圖§r
+betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.name=§5§lGTMB · 貓貓藍圖§r
 betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.desc=用§3貓貓藍圖全息投影儀§r儲存建築、預覽多方塊結構，並依材料清單施工。%n%n上方是結構與倉室，中間是藍圖與施工，下方是等距操作、分享與搬遷。
 betterquesting.quest.R1RNQgAAAAAAAAAAAAAAAQ.name=§3§l貓貓藍圖全息投影儀§r
 betterquesting.quest.R1RNQgAAAAAAAAAAAAAAAQ.desc=手持投影儀，§6對空氣按右鍵§r開啟工作台。對著空氣按住 Shift，重複按右鍵切換藍圖、剪下或拆除，放開 Shift 進入所選模式。

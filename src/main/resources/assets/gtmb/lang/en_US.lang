@@ -2887,7 +2887,7 @@ gtmb.hologram.projector.native.tray.source.prepaid=Prepaid %s
 gtmb.hologram.projector.native.tray.records=Hatch bar
 gtmb.hologram.projector.native.tray.inventory=Inventory
 
-betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.name=§3§lGTMB · Miao Blueprint§r
+betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.name=§5§lGTMB · Miao Blueprint§r
 betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.desc=Nobody wants to hand-build the same neat workshop eight times. Grab a §3Neko Blueprint Hologram Projector§r to save layouts as reusable blueprints, inspect or upgrade multiblocks in place, or §lrelocate live machines intact§r.%n%n§3Blueprint§r copies the design, §6Cut§r moves real blocks, and §6Demolish§r clears a floor back into drops.
 betterquesting.quest.R1RNQgAAAAAAAAAAAAAAAQ.name=§3§lMiao Blueprint§r · One Projector
 betterquesting.quest.R1RNQgAAAAAAAAAAAAAAAQ.desc=One §3Neko Blueprint Hologram Projector§r does it all—what opens depends on your crosshair.%n%nWhile idle, §6right-click air§r for the blueprint workbench, or §6right-click a supported controller§r for its structure view. Aim at air and §6hold Shift + right-click§r to cycle §3Blueprint, Cut, and Demolish§r, then release Shift to confirm.%n%n§oWatch your aim§r: §lShift + right-clicking§r a controller previews it in place instead—point at air to switch modes.

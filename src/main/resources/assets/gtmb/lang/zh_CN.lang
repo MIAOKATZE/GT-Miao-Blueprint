@@ -2888,7 +2888,7 @@ gtmb.hologram.projector.native.tray.source.prepaid=预付 %s
 gtmb.hologram.projector.native.tray.records=仓室记录
 gtmb.hologram.projector.native.tray.inventory=物品栏
 
-betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.name=§3§lGTMB · 猫猫蓝图§r
+betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.name=§5§lGTMB · 猫猫蓝图§r
 betterquesting.questline.R1RNQgAAAAAAAAAAAAAAAQ.desc=搭完第一座整洁车间，谁都不想再手搓七遍。拿起§3猫猫蓝图全息投影仪§r，把老厂采成可复用的蓝图、原位给多方块升档排错，或者连带库存把活机器§l整间搬家§r。%n%n§3蓝图§r复制设计，§6剪切§r搬走实物，§6拆除§r清场回料——按眼下想留住什么选入口就行。
 betterquesting.quest.R1RNQgAAAAAAAAAAAAAAAQ.name=§3§l猫猫蓝图§r · 一把投影仪
 betterquesting.quest.R1RNQgAAAAAAAAAAAAAAAQ.desc=全套功能都在这把§3猫猫蓝图全息投影仪§r里，对准空气还是对准控制器，进的是两扇门。%n%n空闲时§6右键空气§r开蓝图工作台，§6右键受支持的多方块控制器§r直接进结构工作台。对空气§6按住 Shift + 右键§r呼出模式轮盘，保持按住 Shift 继续右键循环切换§3蓝图、剪切、拆除§r，松手确认。%n%n§o顺手提醒§r：对准控制器按 §lShift + 右键§r 会直接原位投影它的结构——想切模式时，准星挪向空气。
