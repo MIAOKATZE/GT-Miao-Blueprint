@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Use the gear to set automatic terrain and roof clearing. Press §6X§r and drag the slider to set the visible height. §6Shift+X§r restores automatic clearing.",
+      "desc:8": "Mountain or roof blocking your view? Use the top-right gear for auto-clear, or press §6X§r for manual height slicing and §6Shift + X§r to return (purely visual, never alters terrain).",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "World Cutaways",
+      "name:8": "World Cutaway & Auto-Clear",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

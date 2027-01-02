@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Shift-click multiple projections. §6Ctrl+G§r groups them and §6Ctrl+Shift+G§r separates them. Set the arrow step to §6Span+2§r to leave a two-block gap between copies.",
+      "desc:8": "In adjust mode, §6Shift + click§r multi-selects, §6Ctrl + G§r groups, and §6Ctrl + Shift + G§r ungroups.\n\nSet arrow step to §3Span§r to shift flush by the selection's full bounding width (inner gaps included), or §3Span+2§r to add two extra blocks for a two-block aisle. Hold §6Shift + arrow§r anytime for a 1-block nudge.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Group and Space Projections",
+      "name:8": "Group Alignment & Step Presets",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

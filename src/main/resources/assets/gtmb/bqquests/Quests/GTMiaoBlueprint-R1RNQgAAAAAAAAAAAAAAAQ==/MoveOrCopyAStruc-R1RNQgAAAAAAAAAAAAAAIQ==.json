@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Click the outline of a movable structure in the blueprint. Press §6G§r to show movement axes. Drag an axis to move, or hold §6Ctrl§r as you start dragging to make a copy.",
+      "desc:8": "To bake extra bays into the blueprint file, select cells and drag the move gizmo (§6G§r toggles visibility). §lHold Ctrl before dragging to duplicate§r—pressing Ctrl mid-drag still moves. Hit §6Ctrl + S§r to save.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Move or Copy a Structure",
+      "name:8": "Move & Duplicate in Blueprints",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

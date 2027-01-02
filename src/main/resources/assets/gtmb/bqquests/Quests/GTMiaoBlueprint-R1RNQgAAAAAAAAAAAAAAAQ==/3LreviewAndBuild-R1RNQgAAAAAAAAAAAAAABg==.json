@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "When the outline turns cyan in first person, §6Shift+right-click§r with the projector. Supply missing parts, refresh material sources and §6confirm construction§r to spend materials and build.",
+      "desc:8": "With a locked hologram, §6Shift + right-click§r with the projector opens §3Material Review§r (preview only—refresh after restocking before confirming).\n\nIf obstacles sit in the footprint, the dialog offers §6Remove and build§r. §4§lCheck the conflict list and drop target first§r: once removal starts, §cstopping mid-way won't restore broken blocks§r, and Creative discards drops. Spot a live machine? Cancel and move the hologram.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 1,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "§3§lReview and Build§r",
+      "name:8": "§6§lMaterial Review & Conflicts§r",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "§6Ctrl-click§r to add blocks or §6Shift-drag§r to select a region. Hold §6T§r and click a block to select the same type. §6Ctrl+A§r selects all.",
+      "desc:8": "In edit preview: §6Ctrl + click§r toggles cells, §6Shift + drag§r (starting on a block) boxes a 3D span, clicking an outline grabs the whole multiblock, and §6T + click§r selects matching blocks inside §3that structure only§r.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Select Multiple Blocks",
+      "name:8": "Selecting Cells in the Editor",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "On the blueprint page, open §3Blueprint Hint§r to describe the entire plan. For a note on one block, select it and edit §3Cell Hint§r.",
+      "desc:8": "Tag which hatch takes which fluid with a §3Global§r hint in settings, or select cells for §3Block§r hints vs. a 3D §3Hint Area§r. Purely informational—finalize layout before tagging areas and save.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Add Building Notes",
+      "name:8": "Blueprint Building Hints",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

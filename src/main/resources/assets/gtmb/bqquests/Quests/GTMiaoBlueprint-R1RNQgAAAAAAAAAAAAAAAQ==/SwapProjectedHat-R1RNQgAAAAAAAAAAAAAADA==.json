@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Lock the structure in first person. §6Right-click a projected hatch§r with a compatible hatch to replace it, or empty-handed to clear the slot. Construction applies the changes.",
+      "desc:8": "For quick swaps on a locked editable structure hologram, §6right-click a slot holding a compatible hatch§r to drop it in, or right-click empty-handed to clear (hologram only—§2real hatches and inventories stay untouched§r).\n\nIsometric batch swaps apply all-or-nothing; if one cell conflicts, deselect it, upgrade the rest, and handle that one solo.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Swap Projected Hatches",
+      "name:8": "Edit Projected Hatches Directly",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "In first person, enter §3Blueprint§r mode. Left-click one corner and right-click the opposite corner. Click again to adjust either corner. §6Shift+right-click§r to import or press Esc to cancel.",
+      "desc:8": "Turn a finished workshop into a local draft—this copies the design only, leaving the §2real build untouched§r.\n\nIn first-person, §6left-click§r corner 1, §6right-click§r corner 2 (air skipped automatically), and §6Shift + right-click§r to capture (Esc cancels). Covered chunks must be loaded; for top-down selection, see the isometric branch below.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Select a Region",
+      "name:8": "Box Selection & Capture",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

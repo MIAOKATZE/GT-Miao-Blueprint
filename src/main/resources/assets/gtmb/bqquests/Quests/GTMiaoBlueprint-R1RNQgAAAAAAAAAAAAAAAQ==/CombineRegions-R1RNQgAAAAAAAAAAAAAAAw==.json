@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "After the first selection, press §6Z§r to add or §6Alt+Z§r to subtract the next region. §6Shift+Z§r merges overlaps. Ctrl+Z undoes the last edit.",
+      "desc:8": "Bay hugging a neighbor's wall or shaft? Press §6Z§r after your first box to add a region or §6Alt + Z§r to subtract one, with §6Ctrl + Z / Y§r to undo/redo.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Combine Regions",
+      "name:8": "Add & Subtract Regions",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Hold Ctrl and left-click one corner, then right-click the opposite corner. Release Ctrl, then §6Shift+left-click§r to import. During placement, §6Ctrl+left-click§r to lock and repeat to check materials.",
+      "desc:8": "Isometric view reserves plain clicks for the camera and moves actions onto §6Ctrl§r—§calways release Ctrl before submitting a box§r:\n\n· Select: §6Ctrl + left/right-click§r corners, release Ctrl, then §6Shift + left-click§r to capture (holding Ctrl resets corner 1).\n· Place: §6Ctrl + left-click§r locks and a second click opens review (Ctrl + Shift + left-click unlocks). G pins height; Alt + scroll steps height or depth.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Isometric Selection",
+      "name:8": "Isometric Selection & Placement",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

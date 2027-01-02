@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "With LittleTiles installed, put the image in §3MiaoBlueprintPicture§r in your game directory. Open §3Image blueprint§r, click Refresh, select the file and set the scale and pixel size. Click Create Pixel Art for a blank plan or Choose Position for an existing one.",
+      "desc:8": "Drop images into MiaoBlueprintPicture (separate from MiaoBlueprints) and open §3Image blueprint§r to create pixel art or place it on a wall (requires §3LittleTiles§r). Larger pixels widen wall footprint.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Image Blueprints",
+      "name:8": "LittleTiles Pixel Art",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

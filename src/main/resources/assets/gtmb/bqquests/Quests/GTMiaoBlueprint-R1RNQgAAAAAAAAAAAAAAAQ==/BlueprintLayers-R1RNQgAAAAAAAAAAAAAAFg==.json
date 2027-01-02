@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Drag or scroll the §3blueprint ruler§r to fade upper layers or isolate one layer. Click §6All§r to restore the full blueprint without changing the world cutaway.",
+      "desc:8": "When a multi-story blueprint's upper floor hides lower piping, drag or hover-scroll the side §3layer ruler§r: §6Fade above§r keeps lower reference visible while §6Only layer§r isolates crowded cables.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Blueprint Layers",
+      "name:8": "Blueprint Layer Ruler",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

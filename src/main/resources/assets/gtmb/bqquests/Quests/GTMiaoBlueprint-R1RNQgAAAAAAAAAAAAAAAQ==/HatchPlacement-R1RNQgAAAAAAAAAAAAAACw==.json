@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Choose a hatch in a preset. In the preview, §6drag from a compatible casing§r along a guide to set the hatch facing. Release the mouse button, click Apply and check the projection.",
+      "desc:8": "In hatch presets, pick §6Custom apply§r, click a compatible casing slot, and §ldrag along the lit guide line toward your desired pipe facing§r—then click Apply.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Hatch Placement",
+      "name:8": "Hatch Placement & Facing",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

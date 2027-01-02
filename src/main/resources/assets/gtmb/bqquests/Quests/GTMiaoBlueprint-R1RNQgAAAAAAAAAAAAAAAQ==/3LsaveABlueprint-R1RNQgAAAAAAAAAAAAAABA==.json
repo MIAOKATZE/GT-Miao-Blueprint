@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Name the blueprint in the workbench and press §6Ctrl+S§r. Choose §6Save as New Blueprint§r to keep the original when editing a saved plan.",
+      "desc:8": "Native blueprints must be saved (§6Ctrl + S§r) before building. Click §6Save as New Blueprint§r to branch a variant—renaming alone overwrites the original (files live in MiaoBlueprints).",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 1,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "§3§lSave a Blueprint§r",
+      "name:8": "Save & Fork Blueprints",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Enable a charged, linked §3wireless terminal§r. Stay in range and request §6AE crafting§r for missing parts. Refresh the materials list after crafting, then confirm construction.",
+      "desc:8": "With ME enabled and a linked, powered compatible wireless terminal (§3craft, extract, and insert permissions§r), click §6Order missing items from AE§r in Material Review to queue the remaining shortfall.\n\nHold the projector in the world and press §6O§r to check orders (§oO opens channels inside the workbench instead§r). §cOrdering neither reserves stock nor auto-builds§r—refresh sources and confirm when ready.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Request Missing Parts",
+      "name:8": "§5§lAE Auto-Ordering§r",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

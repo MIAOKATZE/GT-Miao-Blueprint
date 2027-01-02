@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "§6Right-click a controller§r with the projector to open its structure. §6Shift+right-click§r to inspect it in place. If the controller is in your inventory, click §6Choose structure§r to find and load it.",
+      "desc:8": "For a controller already placed, §6right-click§r for the structure workbench or §6Shift + right-click§r to project it in place.\n\nChecking footprint before crafting? Open §3Choose structure§r, click §6NEI§r inside, and drag a sample into the marker slot—grey §3×0§r entries let you plan freely before crafting.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 1,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "§3§lView a Multiblock§r",
+      "name:8": "§3§lMultiblock Preview§r",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

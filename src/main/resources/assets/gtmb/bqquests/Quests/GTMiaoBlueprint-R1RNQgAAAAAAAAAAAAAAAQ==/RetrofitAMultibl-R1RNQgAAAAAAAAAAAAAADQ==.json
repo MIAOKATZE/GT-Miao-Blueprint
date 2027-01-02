@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Stop the formed machine and right-click the controller with the projector. Choose §6Replace§r, adjust tiers or hatches, then check new parts and the return destination before confirming.",
+      "desc:8": "Swapping EBF coils or upgrading hatches without rebuilding? Let the current recipe finish, §lshut the machine down§r, and open §6Replace§r from the live controller.\n\nThree rules before confirming: §chave all new parts ready upfront§r (old parts return only at settlement), §cseparate wall-sharing EBFs first§r, and remember §4§lonce dismantling starts, interrupting cannot guarantee rollback§r.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Retrofit a Multiblock",
+      "name:8": "§6§lIn-Place Multiblock Upgrades§r",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

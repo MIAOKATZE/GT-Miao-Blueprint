@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Choose a local legacy blueprint with its matching PNG. Under Manage, §6convert it to native format§r. Build from the new entry. The original remains available.",
+      "desc:8": "Legacy JSON blueprints won't place directly—with the paired PNG preview present, click §6Convert to Native Blueprint§r (or bulk upgrade). Copy both JSON and PNG when moving old files.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,

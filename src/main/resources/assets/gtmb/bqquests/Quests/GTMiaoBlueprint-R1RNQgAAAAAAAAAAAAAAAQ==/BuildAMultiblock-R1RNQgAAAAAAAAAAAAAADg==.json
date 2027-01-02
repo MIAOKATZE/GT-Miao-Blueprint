@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Open an unfinished controller with the projector. Choose §6Build§r, configure the hatches and review materials. Remove misplaced blocks before confirming.",
+      "desc:8": "Placed only the controller? Open §6Build§r from the unformed controller—matching blocks on site stay untouched.\n\nIf conflicts pop up, §6Turn and build§r fixes facing without breaking blocks, while §6Remove and build§r clears wrong blocks first (§4§lstopping mid-way won't restore broken blocks§r, and Creative discards drops).",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Build a Multiblock",
+      "name:8": "Build from an Unformed Controller",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

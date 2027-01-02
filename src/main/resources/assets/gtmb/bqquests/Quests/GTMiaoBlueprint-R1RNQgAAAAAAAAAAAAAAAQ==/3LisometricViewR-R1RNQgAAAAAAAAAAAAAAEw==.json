@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Hold the projector and press §6V§r. Middle-drag to pan, right-drag to rotate and scroll to zoom. Press §6F§r to refocus or Esc to leave.",
+      "desc:8": "Laying out a row of workshops is way cleaner from above: hold the projector and press §6V§r for isometric view (§6Shift + V§r toggles the panel in first-person).\n\nCamera controls: §6middle-drag§r pans, §6right-drag§r orbits, §6scroll§r zooms; §6End§r goes top-down, §6Home§r restores angle, and §6F§r focuses the target (§oF toggles layers inside the standalone editor instead§r).",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 1,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "§3§lIsometric View§r",
+      "name:8": "§3§lIsometric View§r & Camera",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

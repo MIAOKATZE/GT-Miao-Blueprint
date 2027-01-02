@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Double-click a §3locked projection§r to adjust it. Select a copyable local blueprint, press §6Ctrl+C§r and §6Ctrl+V§r, then left-click to position it. The limit is eight including the original.",
+      "desc:8": "Laying out a row of identical bays? In isometric view, §6double-click a locked local blueprint§r to enter adjust mode, then §6Ctrl + C§r / §6Ctrl + V§r and left-click to queue up to §68 non-overlapping copies§r (Delete removes).\n\n§cCtrl + C copies only the active hologram, never a group§r; clear extra copies before unlocking.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Copy Projections",
+      "name:8": "Queue Multiple Hologram Copies",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

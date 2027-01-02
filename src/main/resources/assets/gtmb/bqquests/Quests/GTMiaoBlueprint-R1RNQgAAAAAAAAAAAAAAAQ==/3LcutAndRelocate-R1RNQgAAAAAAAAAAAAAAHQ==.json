@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "In first person, enter Cut mode and mark the corners with left and right clicks. §6Shift+right-click§r and confirm to store the structure with its settings and contents.",
+      "desc:8": "Need to move live machines with their settings, fluids, and inventories §lintact§r? Switch to §6Cut§r on the mode wheel, box-select (blocks and block entities only, up to 64³ volume), and confirm.\n\n§4§lClicking Save immediately lifts the selected blocks out of the world§r into cut storage. §cSelected air is saved too and overwrites blocks on placement§r—subtract nearby gear with §6Alt + Z§r before cutting.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 1,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "§3§lCut and Relocate§r",
+      "name:8": "§4§lRelocate Intact§r · Cut Storage",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

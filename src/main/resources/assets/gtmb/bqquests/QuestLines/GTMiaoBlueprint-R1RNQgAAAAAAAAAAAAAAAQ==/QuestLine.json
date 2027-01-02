@@ -3,7 +3,7 @@
     "betterquesting:10": {
       "bg_image:8": "",
       "bg_size:3": 256,
-      "desc:8": "Use the §3Neko Blueprint Hologram Projector§r to save builds, preview multiblocks and check materials before construction.\n\nTop: structures and hatches. Middle: blueprints and construction. Bottom: isometric controls, sharing and relocation.",
+      "desc:8": "Nobody wants to hand-build the same neat workshop eight times. Grab a §3Neko Blueprint Hologram Projector§r to save layouts as reusable blueprints, inspect or upgrade multiblocks in place, or §lrelocate live machines intact§r.\n\n§3Blueprint§r copies the design, §6Cut§r moves real blocks, and §6Demolish§r clears a floor back into drops.",
       "icon:10": {
         "Count:3": 1,
         "Damage:2": 0,

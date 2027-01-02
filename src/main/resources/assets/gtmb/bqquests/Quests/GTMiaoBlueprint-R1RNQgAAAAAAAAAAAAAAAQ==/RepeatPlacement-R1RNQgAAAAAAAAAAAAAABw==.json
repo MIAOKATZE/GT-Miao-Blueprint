@@ -9,7 +9,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "Click §6Place Again§r after construction. When idle in Blueprint mode, §6Alt+right-click§r recalls the last blueprint.",
+      "desc:8": "Placing the same bay several times? Hit §6Place again§r in the side dock after finishing, or §6Alt + right-click§r while idle to recall your last blueprint.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -20,7 +20,7 @@
       "isMain:1": 0,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "Repeat Placement",
+      "name:8": "Repeat Builds & Quick Recall",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,

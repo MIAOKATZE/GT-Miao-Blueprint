@@ -4,7 +4,7 @@
     "betterquesting:10": {
       "autoClaim:1": 0,
       "countAsQuest:1": 1,
-      "desc:8": "§6Right-click air§r to open the workbench. Hold §6Shift§r and right-click air to cycle through Blueprint, Cut and Demolish. Release Shift to enter the selected mode.",
+      "desc:8": "One §3Neko Blueprint Hologram Projector§r does it all—what opens depends on your crosshair.\n\nWhile idle, §6right-click air§r for the blueprint workbench, or §6right-click a supported controller§r for its structure view. Aim at air and §6hold Shift + right-click§r to cycle §3Blueprint, Cut, and Demolish§r, then release Shift to confirm.\n\n§oWatch your aim§r: §lShift + right-clicking§r a controller previews it in place instead—point at air to switch modes.",
       "globalShare:1": 0,
       "icon:10": {
         "Count:3": 1,
@@ -15,7 +15,7 @@
       "isMain:1": 1,
       "isSilent:1": 0,
       "lockedProgress:1": 0,
-      "name:8": "§3§lNeko Blueprint Hologram Projector§r",
+      "name:8": "§3§lMiao Blueprint§r · One Projector",
       "questLogic:8": "AND",
       "repeatTime:3": -1,
       "simultaneous:1": 0,
