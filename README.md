@@ -25,11 +25,11 @@ English · [简体中文](./README.zh-CN.md)　|　[AGPL-3.0](LICENSE) · [CC BY
 
 | Item | Details |
 | --- | --- |
-| **Source version** | [`v1.0.63`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.63) |
+| **Source version** | [`v1.0.64`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.64) |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**, 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Install GTMB and Core on both the client and the server. Use the regular `.jar` files from the release and skip the `-dev` and `-sources` files. |
-| **Required Dependencies** | **[MIAOKATZE Core 1.0.46+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | **[MIAOKATZE Core 1.0.60+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integrations** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (get the projector from the Neko Vending Machine), **BetterQuesting** (34 quests), **LittleTiles** (text and image blueprints) |
 
 ---
